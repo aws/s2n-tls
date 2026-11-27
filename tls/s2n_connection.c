@@ -78,6 +78,8 @@ struct s2n_connection *s2n_connection_new(s2n_mode mode)
      * which is ok, as blob.data is always aligned.
      */
     struct s2n_connection *conn = (struct s2n_connection *) (void *) blob.data;
+    /* Free the partially constructed connection if any step below fails */
+    DEFER_CLEANUP(struct s2n_connection *conn_to_free = conn, s2n_connection_ptr_free);
 
     PTR_GUARD_POSIX(s2n_connection_set_config(conn, s2n_fetch_default_config()));
 
@@ -115,6 +117,7 @@ struct s2n_connection *s2n_connection_new(s2n_mode mode)
      * implemented correctly and safe.
      */
     PTR_GUARD_POSIX(s2n_connection_wipe(conn));
+    conn_to_free = NULL;
     return conn;
 }
 
