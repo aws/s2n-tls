@@ -115,7 +115,7 @@ jobs:
 
       - name: Get credentials
         if: steps.preflight.outputs.review == 'true'
-        uses: aws-actions/configure-aws-credentials@v6.3.0
+        uses: aws-actions/configure-aws-credentials@v6.3.1
         with:
           role-to-assume: arn:aws:iam::024603541914:role/GitHubOIDCRole
           role-session-name: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -189,7 +189,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Get credentials
-        uses: aws-actions/configure-aws-credentials@v6.3.0
+        uses: aws-actions/configure-aws-credentials@v6.3.1
         with:
           role-to-assume: arn:aws:iam::024603541914:role/GitHubOIDCRole
           role-session-name: ${{ github.run_id }}-${{ github.run_attempt }}
