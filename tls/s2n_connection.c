@@ -508,7 +508,9 @@ int s2n_connection_free_handshake(struct s2n_connection *conn)
 
     /* Truncate buffers to save memory, we are done with the handshake */
     POSIX_GUARD(s2n_stuffer_resize(&conn->handshake.io, 0));
-    POSIX_GUARD(s2n_free(&conn->client_hello.raw_message));
+
+    /* Free client hello's raw message and nullifies all pointers that point to the raw message. */
+    POSIX_GUARD(s2n_client_hello_free_raw_message(&conn->client_hello));
 
     /* We can free extension data we no longer need */
     POSIX_GUARD(s2n_free(&conn->client_ticket));
