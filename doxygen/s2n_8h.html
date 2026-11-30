@@ -31,7 +31,7 @@ mermaid.initialize({ startOnLoad: true, theme: theme });
  <tr id="projectrow">
   <td id="projectlogo"><img alt="Logo" src="s2n-logo-github.svg"/></td>
   <td id="projectalign">
-   <div id="projectname">AWS s2n-tls<span id="projectnumber">&#160;v1.7.14-2f7ee220</span>
+   <div id="projectname">AWS s2n-tls<span id="projectnumber">&#160;v1.7.14-3fc62446</span>
    </div>
    <div id="projectbrief">s2n-tls is a C99 implementation of the TLS/SSL protocols that is designed to be simple, small, fast, and with security as a priority.</div>
   </td>
@@ -6312,6 +6312,7 @@ Safety</h1>
       </table>
 </div><div class="memdoc">
 <p>Appends a PSK object to the list of PSKs supported by the s2n connection. If a PSK with a duplicate identity is found, an error is returned and the PSK is not added to the list. Note that a copy of <span class="tt">psk</span> is stored on the connection. The user is still responsible for freeing the memory associated with <span class="tt">psk</span>.</p>
+<p>PSKs must be appended before the handshake chooses a PSK. If a PSK has already been chosen for the connection, this method fails with <span class="tt">S2N_ERR_INVALID_STATE</span>.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">conn</td><td>A pointer to the s2n_connection object that contains the list of PSKs supported. </td></tr>
