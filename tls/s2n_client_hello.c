@@ -871,7 +871,8 @@ int s2n_sslv2_client_hello_parse(struct s2n_connection *conn)
     b.data += S2N_TLS_RANDOM_DATA_LEN - challenge_length;
     b.size -= S2N_TLS_RANDOM_DATA_LEN - challenge_length;
 
-    POSIX_GUARD(s2n_stuffer_read(in, &b));
+    /* Client Hello's random field should be erased after it is read and stored */
+    POSIX_GUARD(s2n_stuffer_erase_and_read(in, &b));
 
     return 0;
 }
