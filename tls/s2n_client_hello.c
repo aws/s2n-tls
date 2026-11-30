@@ -185,10 +185,16 @@ int s2n_client_hello_free_raw_message(struct s2n_client_hello *client_hello)
 
     POSIX_GUARD(s2n_free(&client_hello->raw_message));
 
-    /* These point to data in the raw_message stuffer,
-       so we don't need to free them */
-    client_hello->cipher_suites.data = NULL;
-    client_hello->extensions.raw.data = NULL;
+    /* Need to nullifies all pointers into raw messages after they are freed,
+     * otherwise they would still point to freed memory.
+     */
+    client_hello->cipher_suites = (struct s2n_blob){ 0 };
+    client_hello->session_id = (struct s2n_blob){ 0 };
+    client_hello->compression_methods = (struct s2n_blob){ 0 };
+    client_hello->extensions.raw = (struct s2n_blob){ 0 };
+    for (size_t i = 0; i < S2N_PARSED_EXTENSIONS_COUNT; i++) {
+        client_hello->extensions.parsed_extensions[i].extension = (struct s2n_blob){ 0 };
+    }
 
     return 0;
 }

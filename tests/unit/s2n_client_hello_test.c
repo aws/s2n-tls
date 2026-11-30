@@ -1246,6 +1246,20 @@ int main(int argc, char **argv)
         EXPECT_NULL(client_hello->raw_message.data);
         EXPECT_EQUAL(client_hello->raw_message.size, 0);
 
+        /* Verify free_handshake cleared the s2n blobs referencing the raw_message */
+        EXPECT_NULL(client_hello->cipher_suites.data);
+        EXPECT_EQUAL(client_hello->cipher_suites.size, 0);
+        EXPECT_NULL(client_hello->session_id.data);
+        EXPECT_EQUAL(client_hello->session_id.size, 0);
+        EXPECT_NULL(client_hello->compression_methods.data);
+        EXPECT_EQUAL(client_hello->compression_methods.size, 0);
+        EXPECT_NULL(client_hello->extensions.raw.data);
+        EXPECT_EQUAL(client_hello->extensions.raw.size, 0);
+        for (size_t i = 0; i < S2N_PARSED_EXTENSIONS_COUNT; i++) {
+            EXPECT_NULL(client_hello->extensions.parsed_extensions[i].extension.data);
+            EXPECT_EQUAL(client_hello->extensions.parsed_extensions[i].extension.size, 0);
+        }
+
         EXPECT_SUCCESS(s2n_shutdown(server_conn, &server_blocked));
 
         /* Wipe connection */
