@@ -15,8 +15,6 @@
 
 #include "crypto/s2n_openssl_x509.h"
 
-#include <openssl/err.h>
-
 #include "api/s2n.h"
 #include "crypto/s2n_mldsa.h"
 
@@ -101,6 +99,12 @@ S2N_RESULT s2n_openssl_x509_get_cert_info(X509 *cert, struct s2n_cert_info *info
     S2N_X509_CONST X509_NAME *subject_name = X509_get_subject_name(cert);
     RESULT_ENSURE_REF(subject_name);
 
+    if (X509_NAME_cmp(issuer_name, subject_name) == 0) {
+        info->self_signed = true;
+    } else {
+        info->self_signed = false;
+    }
+
 #if defined(LIBRESSL_VERSION_NUMBER) && (LIBRESSL_VERSION_NUMBER < 0x02070000f)
     RESULT_ENSURE_REF(cert->sig_alg);
     info->signature_nid = OBJ_obj2nid(cert->sig_alg->algorithm);
@@ -127,15 +131,6 @@ S2N_RESULT s2n_openssl_x509_get_cert_info(X509 *cert, struct s2n_cert_info *info
 
     DEFER_CLEANUP(EVP_PKEY *pubkey = X509_get_pubkey(cert), EVP_PKEY_free_pointer);
     RESULT_ENSURE(pubkey != NULL, S2N_ERR_DECODE_CERTIFICATE);
-
-    info->self_signed = false;
-    if (X509_NAME_cmp(issuer_name, subject_name) == 0) {
-        /* Matching names alone do not prove the cert signed itself */
-        info->self_signed = (X509_verify(cert, pubkey) == 1);
-        if (!info->self_signed) {
-            ERR_clear_error();
-        }
-    }
 
     info->public_key_bits = EVP_PKEY_bits(pubkey);
     RESULT_ENSURE(info->public_key_bits > 0, S2N_ERR_CERT_TYPE_UNSUPPORTED);
