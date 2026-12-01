@@ -25,11 +25,11 @@
     #define S2N_TEST_LIBCRYPTO_MEM_HOOKS 1
 #endif
 
-#ifdef S2N_TEST_LIBCRYPTO_MEM_HOOKS
 static int64_t live_allocations = 0;
 static uint32_t allocation_count = 0;
 static uint32_t fail_allocation = 0;
 
+#ifdef S2N_TEST_LIBCRYPTO_MEM_HOOKS
 static void *test_malloc(size_t size, const char *file, int line)
 {
     (void) file;
@@ -70,46 +70,48 @@ int main(int argc, char **argv)
 {
     BEGIN_TEST_NO_INIT();
 
-#ifdef S2N_TEST_LIBCRYPTO_MEM_HOOKS
     /* The hooks must be installed before libcrypto allocates anything, so before s2n_init */
-    bool hooks_installed = CRYPTO_set_mem_functions(test_malloc, test_realloc, test_free);
+    bool hooks_installed = false;
+#ifdef S2N_TEST_LIBCRYPTO_MEM_HOOKS
+    hooks_installed = CRYPTO_set_mem_functions(test_malloc, test_realloc, test_free);
 #endif
 
     EXPECT_SUCCESS(s2n_init());
 
-#ifdef S2N_TEST_LIBCRYPTO_MEM_HOOKS
-    /* s2n_dh_p_g_Ys_to_dh_params must not leak when any libcrypto allocation fails */
-    if (hooks_installed) {
-        /* 2048-bit p: the values only need to parse into BIGNUMs and pass the DH checks */
-        uint8_t p_data[256] = { 0 };
-        memset(p_data, 0xff, sizeof(p_data));
-        uint8_t g_data[] = { 2 };
-        uint8_t ys_data[] = { 3 };
-
-        struct s2n_blob p = { 0 }, g = { 0 }, ys = { 0 };
-        EXPECT_SUCCESS(s2n_blob_init(&p, p_data, sizeof(p_data)));
-        EXPECT_SUCCESS(s2n_blob_init(&g, g_data, sizeof(g_data)));
-        EXPECT_SUCCESS(s2n_blob_init(&ys, ys_data, sizeof(ys_data)));
-
-        /* Fail each allocation in turn until the call no longer hits a failure */
-        bool succeeded = false;
-        for (uint32_t i = 1; i < 100 && !succeeded; i++) {
-            int64_t live_before = live_allocations;
-            allocation_count = 0;
-            fail_allocation = i;
-
-            struct s2n_dh_params params = { 0 };
-            succeeded = (s2n_dh_p_g_Ys_to_dh_params(&params, &p, &g, &ys) == S2N_SUCCESS);
-            fail_allocation = 0;
-            EXPECT_SUCCESS(s2n_dh_params_free(&params));
-
-            /* OpenSSL 3 keeps allocations for queued errors until the queue is cleared */
-            ERR_clear_error();
-            EXPECT_EQUAL(live_allocations, live_before);
-        }
-        EXPECT_TRUE(succeeded);
+    /* Without the hooks, allocation failures can't be injected */
+    if (!hooks_installed) {
+        END_TEST();
     }
-#endif
+
+    /* s2n_dh_p_g_Ys_to_dh_params must not leak when any libcrypto allocation fails */
+    /* 2048-bit p: the values only need to parse into BIGNUMs and pass the DH checks */
+    uint8_t p_data[256] = { 0 };
+    memset(p_data, 0xff, sizeof(p_data));
+    uint8_t g_data[] = { 2 };
+    uint8_t ys_data[] = { 3 };
+
+    struct s2n_blob p = { 0 }, g = { 0 }, ys = { 0 };
+    EXPECT_SUCCESS(s2n_blob_init(&p, p_data, sizeof(p_data)));
+    EXPECT_SUCCESS(s2n_blob_init(&g, g_data, sizeof(g_data)));
+    EXPECT_SUCCESS(s2n_blob_init(&ys, ys_data, sizeof(ys_data)));
+
+    /* Fail each allocation in turn until the call no longer hits a failure */
+    bool succeeded = false;
+    for (uint32_t i = 1; i < 100 && !succeeded; i++) {
+        int64_t live_before = live_allocations;
+        allocation_count = 0;
+        fail_allocation = i;
+
+        struct s2n_dh_params params = { 0 };
+        succeeded = (s2n_dh_p_g_Ys_to_dh_params(&params, &p, &g, &ys) == S2N_SUCCESS);
+        fail_allocation = 0;
+        EXPECT_SUCCESS(s2n_dh_params_free(&params));
+
+        /* OpenSSL 3 keeps allocations for queued errors until the queue is cleared */
+        ERR_clear_error();
+        EXPECT_EQUAL(live_allocations, live_before);
+    }
+    EXPECT_TRUE(succeeded);
 
     END_TEST();
 }
