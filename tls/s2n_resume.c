@@ -1096,9 +1096,6 @@ S2N_RESULT s2n_resume_decrypt_session(struct s2n_connection *conn, struct s2n_st
     struct s2n_blob encrypted_state = { 0 };
     uint32_t encrypted_size = s2n_stuffer_data_available(ticket);
     uint8_t *encrypted_data = s2n_stuffer_raw_read(ticket, encrypted_size);
-    /* sanity check: the stuffer is now empty */
-    RESULT_ENSURE((s2n_stuffer_data_available(ticket) == 0), S2N_ERR_SAFETY);
-
     RESULT_ENSURE_REF(encrypted_data);
     RESULT_GUARD_POSIX(s2n_blob_init(&encrypted_state, encrypted_data, encrypted_size));
 
