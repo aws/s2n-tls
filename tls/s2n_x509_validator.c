@@ -1048,10 +1048,12 @@ S2N_RESULT s2n_x509_validator_validate_cert_stapled_ocsp_response(struct s2n_x50
 
     /* leaf is the top: not the bottom. */
     X509 *subject = sk_X509_value(cert_chain, 0);
+    RESULT_ENSURE_REF(subject);
     X509 *issuer = NULL;
     /* find the issuer in the chain. If it's not there. Fail everything. */
     for (int i = 0; i < certs_in_chain; ++i) {
         X509 *issuer_candidate = sk_X509_value(cert_chain, i);
+        RESULT_ENSURE_REF(issuer_candidate);
         const int issuer_value = X509_check_issued(issuer_candidate, subject);
 
         if (issuer_value == X509_V_OK) {
