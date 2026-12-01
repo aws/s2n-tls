@@ -1644,6 +1644,45 @@ int main(int argc, char **argv)
         s2n_x509_trust_store_wipe(&trust_store);
     };
 
+    /* test validator in safe mode, with default host name validator. A URI alternative name, or the CN beside it, must not match. */
+    {
+        struct s2n_x509_trust_store trust_store;
+        s2n_x509_trust_store_init_empty(&trust_store);
+        EXPECT_EQUAL(0, s2n_x509_trust_store_from_ca_file(&trust_store, S2N_RSA_2048_SHA256_URI_SANS_CERT, NULL));
+
+        const char *server_names[] = { "foo://bar", "s2nTestServer" };
+        for (size_t i = 0; i < s2n_array_len(server_names); i++) {
+            struct s2n_x509_validator validator;
+            s2n_x509_validator_init(&validator, &trust_store, 1);
+
+            struct s2n_connection *connection = s2n_connection_new(S2N_CLIENT);
+            EXPECT_NOT_NULL(connection);
+            EXPECT_OK(s2n_connection_set_tls12_security_policy(connection));
+
+            EXPECT_SUCCESS(s2n_set_server_name(connection, server_names[i]));
+
+            DEFER_CLEANUP(struct s2n_stuffer cert_chain_stuffer = { 0 }, s2n_stuffer_free);
+            EXPECT_OK(s2n_test_cert_chain_data_from_pem(connection, S2N_RSA_2048_SHA256_URI_SANS_CERT,
+                    &cert_chain_stuffer));
+            uint32_t chain_len = s2n_stuffer_data_available(&cert_chain_stuffer);
+            uint8_t *chain_data = s2n_stuffer_raw_read(&cert_chain_stuffer, chain_len);
+            EXPECT_NOT_NULL(chain_data);
+
+            struct s2n_pkey public_key_out;
+            EXPECT_SUCCESS(s2n_pkey_zero_init(&public_key_out));
+            s2n_pkey_type pkey_type = S2N_PKEY_TYPE_UNKNOWN;
+            EXPECT_ERROR_WITH_ERRNO(s2n_x509_validator_validate_cert_chain(&validator, connection, chain_data,
+                                            chain_len, &pkey_type, &public_key_out),
+                    S2N_ERR_CERT_INVALID_HOSTNAME);
+
+            s2n_connection_free(connection);
+            s2n_pkey_free(&public_key_out);
+            s2n_x509_validator_wipe(&validator);
+        }
+
+        s2n_x509_trust_store_wipe(&trust_store);
+    };
+
     /* test validator in safe mode, with default host name validator. Connection server does not match alternative names on a certificate. */
     {
         struct s2n_x509_trust_store trust_store;
