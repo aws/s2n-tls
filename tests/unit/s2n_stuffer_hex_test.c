@@ -462,6 +462,57 @@ int main(int argc, char **argv)
         };
     }
 
+    /* Test: hex size overflow
+     *
+     * A blob of more than UINT32_MAX / 2 bytes requires more than UINT32_MAX
+     * hex characters, which can't be represented by a stuffer.
+     * The blobs below claim a large size but only point to a small buffer:
+     * the hex methods must reject them before accessing the data because of size overflows.
+     */
+    {
+        uint8_t small_buffer[10] = { 0 };
+        const uint32_t overflow_sizes[] = {
+            UINT32_MAX / 2 + 1,
+            UINT32_MAX,
+        };
+
+        for (size_t i = 0; i < s2n_array_len(overflow_sizes); i++) {
+            struct s2n_blob large_blob = { 0 };
+            EXPECT_SUCCESS(s2n_blob_init(&large_blob, small_buffer, overflow_sizes[i]));
+
+            /* s2n_stuffer_write_hex */
+            {
+                DEFER_CLEANUP(struct s2n_stuffer hex_out = { 0 }, s2n_stuffer_free);
+                EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&hex_out, 0));
+                EXPECT_ERROR_WITH_ERRNO(s2n_stuffer_write_hex(&hex_out, &large_blob),
+                        S2N_ERR_INTEGER_OVERFLOW);
+                EXPECT_EQUAL(s2n_stuffer_data_available(&hex_out), 0);
+            };
+
+            /* s2n_stuffer_read_hex */
+            {
+                DEFER_CLEANUP(struct s2n_stuffer hex_in = { 0 }, s2n_stuffer_free);
+                EXPECT_SUCCESS(s2n_stuffer_alloc(&hex_in, sizeof(small_buffer)));
+                EXPECT_SUCCESS(s2n_stuffer_write_str(&hex_in, "0000000000"));
+                EXPECT_ERROR_WITH_ERRNO(s2n_stuffer_read_hex(&hex_in, &large_blob),
+                        S2N_ERR_INTEGER_OVERFLOW);
+                EXPECT_EQUAL(s2n_stuffer_data_available(&hex_in), sizeof(small_buffer));
+            };
+        }
+
+        /* The largest blob that doesn't overflow is rejected for lack of hex input */
+        {
+            struct s2n_blob max_blob = { 0 };
+            EXPECT_SUCCESS(s2n_blob_init(&max_blob, small_buffer, UINT32_MAX / 2));
+
+            DEFER_CLEANUP(struct s2n_stuffer hex_in = { 0 }, s2n_stuffer_free);
+            EXPECT_SUCCESS(s2n_stuffer_alloc(&hex_in, sizeof(small_buffer)));
+            EXPECT_SUCCESS(s2n_stuffer_write_str(&hex_in, "0000000000"));
+            /* Read should fail becuase the stuffer only holds 10 hex characters, instead of UINT32_MAX/2 as it claimed. */
+            EXPECT_ERROR_WITH_ERRNO(s2n_stuffer_read_hex(&hex_in, &max_blob), S2N_ERR_BAD_HEX);
+        };
+    };
+
     /* Test converting to and from all uint8_t */
     for (size_t i = 0; i <= UINT8_MAX; i++) {
         DEFER_CLEANUP(struct s2n_stuffer hex = { 0 }, s2n_stuffer_free);

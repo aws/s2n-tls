@@ -57,7 +57,8 @@ S2N_RESULT s2n_stuffer_read_hex(struct s2n_stuffer *hex_in, const struct s2n_blo
         return S2N_RESULT_OK;
     }
 
-    size_t hex_size = bytes_out->size * 2;
+    uint32_t hex_size = 0;
+    RESULT_GUARD_POSIX(s2n_mul_overflow(bytes_out->size, 2, &hex_size));
     RESULT_ENSURE(s2n_stuffer_data_available(hex_in) >= hex_size, S2N_ERR_BAD_HEX);
 
     uint8_t *out = bytes_out->data;
@@ -80,7 +81,8 @@ S2N_RESULT s2n_stuffer_write_hex(struct s2n_stuffer *hex_out, const struct s2n_b
     RESULT_PRECONDITION(s2n_blob_validate(bytes_in));
 
     size_t bytes_size = bytes_in->size;
-    size_t hex_size = bytes_size * 2;
+    uint32_t hex_size = 0;
+    RESULT_GUARD_POSIX(s2n_mul_overflow(bytes_in->size, 2, &hex_size));
 
     RESULT_GUARD_POSIX(s2n_stuffer_reserve_space(hex_out, hex_size));
     uint8_t *out = hex_out->blob.data + hex_out->write_cursor;
