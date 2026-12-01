@@ -16,6 +16,7 @@
 #include "tls/s2n_signature_algorithms.h"
 
 #include "crypto/s2n_fips.h"
+#include "crypto/s2n_mldsa.h"
 #include "crypto/s2n_rsa_pss.h"
 #include "error/s2n_errno.h"
 #include "tls/s2n_auth_selection.h"
@@ -48,6 +49,11 @@ static S2N_RESULT s2n_signature_scheme_validate_for_send(struct s2n_connection *
 
     if (!s2n_is_rsa_pss_certs_supported()) {
         RESULT_ENSURE_NE(scheme->sig_alg, S2N_SIGNATURE_RSA_PSS_PSS);
+    }
+
+    /* Do not offer or accept ML-DSA if the libcrypto cannot actually use ML-DSA keys */
+    if (!s2n_mldsa_is_supported()) {
+        RESULT_ENSURE_NE(scheme->sig_alg, S2N_SIGNATURE_MLDSA);
     }
 
     return S2N_RESULT_OK;
@@ -464,7 +470,8 @@ S2N_RESULT s2n_signature_scheme_params_match(struct s2n_connection *conn, const 
         }
     } else if (pkey_type == S2N_PKEY_TYPE_MLDSA) {
 #if S2N_LIBCRYPTO_SUPPORTS_MLDSA
-        int mldsa_key_type = EVP_PKEY_pqdsa_get_type(evp_key);
+        int mldsa_key_type = NID_undef;
+        RESULT_GUARD(s2n_mldsa_get_nid(evp_key, &mldsa_key_type));
         RESULT_ENSURE(wire_scheme->libcrypto_nid == mldsa_key_type, S2N_ERR_INVALID_SIGNATURE_ALGORITHM);
 #else
         RESULT_BAIL(S2N_ERR_INVALID_SIGNATURE_ALGORITHM);

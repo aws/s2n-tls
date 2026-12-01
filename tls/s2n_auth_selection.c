@@ -116,7 +116,7 @@ static int s2n_certs_exist_for_sig_scheme(struct s2n_connection *conn, const str
         } else if (cert_type == S2N_PKEY_TYPE_MLDSA) {
             /* ML-DSA signatures e.g. mldsa65 include a parameter set (65) which must match
              * the cert. public_key_nid holds the specific ML-DSA NID (NID_MLDSA44/65/87)
-             * populated via EVP_PKEY_pqdsa_get_type() at cert-load time. */
+             * populated via s2n_mldsa_get_nid() at cert-load time. */
             POSIX_ENSURE_REF(cert->private_key);
             POSIX_ENSURE_REF(cert->cert_chain);
             POSIX_ENSURE_REF(cert->cert_chain->head);
