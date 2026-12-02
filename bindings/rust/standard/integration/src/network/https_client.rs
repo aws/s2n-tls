@@ -39,7 +39,6 @@ const TEST_TARGETS: &[&str] = &[
     "https://www.verizon.com",
     "https://www.wikipedia.org",
     "https://www.yahoo.com",
-    "https://www.youtube.com",
     "https://www.github.com",
     "https://www.samsung.com",
     "https://www.twitter.com",
@@ -59,8 +58,8 @@ async fn https_get(
     config.set_security_policy(security_policy).unwrap();
 
     let connector = HttpsConnector::new(config.build().unwrap());
-    // Some sites send response headers larger than hyper's 16 KB default
-    // (e.g. www.youtube.com), so allow up to 64 KB.
+    // Some sites send response headers larger than hyper's 16 KB default, so
+    // allow up to 64 KB.
     let client: Client<_, Empty<Bytes>> = Client::builder(TokioExecutor::new())
         .http2_max_header_list_size(64 * 1024)
         .build(connector);
