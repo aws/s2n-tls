@@ -508,7 +508,9 @@ int s2n_connection_free_handshake(struct s2n_connection *conn)
 
     /* Truncate buffers to save memory, we are done with the handshake */
     POSIX_GUARD(s2n_stuffer_resize(&conn->handshake.io, 0));
-    POSIX_GUARD(s2n_free(&conn->client_hello.raw_message));
+
+    /* Free client hello's raw message and nullifies all pointers that point to the raw message. */
+    POSIX_GUARD(s2n_client_hello_free_raw_message(&conn->client_hello));
 
     /* We can free extension data we no longer need */
     POSIX_GUARD(s2n_free(&conn->client_ticket));
@@ -937,6 +939,7 @@ int s2n_connection_set_write_fd(struct s2n_connection *conn, int wfd)
 
     POSIX_ENSURE_REF(conn);
     POSIX_GUARD(s2n_alloc(&ctx_mem, sizeof(struct s2n_socket_write_io_context)));
+    POSIX_GUARD(s2n_blob_zero(&ctx_mem));
 
     peer_socket_ctx = (struct s2n_socket_write_io_context *) (void *) ctx_mem.data;
     peer_socket_ctx->fd = wfd;
@@ -1497,6 +1500,21 @@ int s2n_connection_prefer_throughput(struct s2n_connection *conn)
 int s2n_connection_prefer_low_latency(struct s2n_connection *conn)
 {
     POSIX_GUARD_RESULT(s2n_connection_set_max_fragment_length(conn, S2N_SMALL_FRAGMENT_LENGTH));
+    return S2N_SUCCESS;
+}
+
+int s2n_connection_get_max_fragment_length(struct s2n_connection *conn, uint16_t *max_fragment_length)
+{
+    POSIX_ENSURE_REF(conn);
+    POSIX_ENSURE_MUT(max_fragment_length);
+
+    /* With kTLS, the kernel fragments outgoing data instead of s2n-tls */
+    if (conn->ktls_send_enabled) {
+        *max_fragment_length = S2N_TLS_MAXIMUM_FRAGMENT_LENGTH;
+        return S2N_SUCCESS;
+    }
+
+    POSIX_GUARD_RESULT(s2n_record_max_write_payload_size(conn, max_fragment_length));
     return S2N_SUCCESS;
 }
 
