@@ -29,9 +29,10 @@ int s2n_expect_concurrent_error_recv_fn(void *io_context, uint8_t *buf, uint32_t
     struct s2n_connection *conn = (struct s2n_connection *) io_context;
     s2n_custom_recv_fn_called = true;
 
-    s2n_blocked_status blocked = 0;
+    s2n_blocked_status blocked = S2N_NOT_BLOCKED;
     ssize_t result = s2n_recv(conn, buf, len, &blocked);
     EXPECT_FAILURE_WITH_ERRNO(result, S2N_ERR_REENTRANCY);
+    EXPECT_EQUAL(blocked, S2N_BLOCKED_ON_READ);
     return result;
 }
 
@@ -218,6 +219,39 @@ int main(int argc, char **argv)
 
         /* Cleanup */
         EXPECT_SUCCESS(s2n_connection_free(conn));
+    };
+
+    /* s2n_recv sets blocked before any early error return */
+    {
+        DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER),
+                s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(conn);
+
+        uint8_t test_data[100] = { 0 };
+
+        /* NULL blocked */
+        EXPECT_FAILURE_WITH_ERRNO(s2n_recv(conn, test_data, sizeof(test_data), NULL),
+                S2N_ERR_NULL);
+
+        /* NULL connection */
+        s2n_blocked_status blocked = S2N_NOT_BLOCKED;
+        EXPECT_FAILURE_WITH_ERRNO(s2n_recv(NULL, test_data, sizeof(test_data), &blocked),
+                S2N_ERR_NULL);
+        EXPECT_EQUAL(blocked, S2N_BLOCKED_ON_READ);
+
+        /* Negative size */
+        blocked = S2N_NOT_BLOCKED;
+        EXPECT_FAILURE_WITH_ERRNO(s2n_recv(conn, test_data, -1, &blocked),
+                S2N_ERR_SAFETY);
+        EXPECT_EQUAL(blocked, S2N_BLOCKED_ON_READ);
+
+        /* Reentrant call */
+        conn->recv_in_use = true;
+        blocked = S2N_NOT_BLOCKED;
+        EXPECT_FAILURE_WITH_ERRNO(s2n_recv(conn, test_data, sizeof(test_data), &blocked),
+                S2N_ERR_REENTRANCY);
+        EXPECT_EQUAL(blocked, S2N_BLOCKED_ON_READ);
+        conn->recv_in_use = false;
     };
 
     /* s2n_config_set_recv_multi_record */
