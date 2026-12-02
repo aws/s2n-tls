@@ -7,7 +7,7 @@
 //! separate tasks without having to wrap the Connection in a mutex.
 
 use crate::{connection::Connection, error::Error};
-use std::{mem::MaybeUninit, ops::Deref, sync::Arc, task::Poll};
+use std::{mem::MaybeUninit, sync::Arc, task::Poll};
 
 impl Connection {
     pub fn split(self) -> (ReadHalf, WriteHalf) {
@@ -31,6 +31,15 @@ pub fn reunite(read_half: ReadHalf, write_half: WriteHalf) -> Option<Connection>
 // on separate threads. Adding extra Connection functions that mutate the connection needs to be
 // carefully thought through. For example, it would not be safe to negotiate a TLS connection
 // through the halves due to the way that handshake buffer is shared between reader and writer.
+/// Other [`Connection`] methods are not available on the read half, because only
+/// receiving and sending may run concurrently:
+/// ```compile_fail,E0599
+/// use s2n_tls::{connection::Connection, enums::Mode};
+///
+/// let (half, _) = Connection::new(Mode::Client).split();
+/// let mut ticket = [0; 100];
+/// half.session_ticket(&mut ticket);
+/// ```
 pub struct ReadHalf {
     conn: Arc<Connection>,
 }
@@ -47,13 +56,15 @@ impl ReadHalf {
     }
 }
 
-impl Deref for ReadHalf {
-    type Target = Connection;
-
-    fn deref(&self) -> &Self::Target {
-        &self.conn
-    }
-}
+/// Other [`Connection`] methods are not available on the write half, because only
+/// receiving and sending may run concurrently:
+/// ```compile_fail,E0599
+/// use s2n_tls::{connection::Connection, enums::Mode};
+///
+/// let (_, half) = Connection::new(Mode::Client).split();
+/// let mut ticket = [0; 100];
+/// half.session_ticket(&mut ticket);
+/// ```
 pub struct WriteHalf {
     conn: Arc<Connection>,
 }
@@ -65,14 +76,6 @@ impl WriteHalf {
 
     pub fn poll_shutdown_send(&mut self) -> Poll<Result<(), Error>> {
         unsafe { self.conn.immutable_poll_shutdown_send() }
-    }
-}
-
-impl Deref for WriteHalf {
-    type Target = Connection;
-
-    fn deref(&self) -> &Self::Target {
-        &self.conn
     }
 }
 
