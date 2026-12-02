@@ -312,6 +312,10 @@ S2N_RESULT s2n_tls13_server_nst_write(struct s2n_connection *conn, struct s2n_st
     RESULT_ENSURE_REF(conn);
     RESULT_ENSURE_REF(output);
 
+    /* Backstop for s2n_tls13_server_nst_send: never write a ticket with client auth that isn't allowed */
+    RESULT_ENSURE(!s2n_connection_is_client_auth_enabled(conn) || s2n_resume_client_auth_ticket_allowed(conn),
+            S2N_ERR_SAFETY);
+
     /* The lookup returns a pointer into the shared, unsynchronized config->ticket_keys array.
      * A concurrent call to s2n_config_add_ticket_crypto_key (key rotation) can reallocate,
      * shift, or overwrite that array, invalidating the pointer. Copy the key to the stack

@@ -1742,7 +1742,7 @@ int main(int argc, char **argv)
                 /* Full handshake without a CertificateRequest */
                 EXPECT_OK(s2n_test_complete_handshake(conn, NEGOTIATED | FULL_HANDSHAKE));
                 EXPECT_FALSE(s2n_resume_client_auth_ticket_allowed(conn));
-                EXPECT_ERROR_WITH_ERRNO(s2n_resume_encrypt_session_ticket(conn, key, &output), S2N_ERR_SAFETY);
+                EXPECT_ERROR_WITH_ERRNO(s2n_tls13_server_nst_write(conn, &output), S2N_ERR_SAFETY);
 
                 /* Full handshake where the client sent no certificate */
                 EXPECT_OK(s2n_test_complete_handshake(conn, NEGOTIATED | FULL_HANDSHAKE | CLIENT_AUTH | NO_CLIENT_CERT));
@@ -1769,7 +1769,7 @@ int main(int argc, char **argv)
                 conn->handshake.message_number--;
                 EXPECT_EQUAL(s2n_conn_get_current_message_type(conn), CLIENT_FINISHED);
                 EXPECT_FALSE(s2n_resume_client_auth_ticket_allowed(conn));
-                EXPECT_ERROR_WITH_ERRNO(s2n_resume_encrypt_session_ticket(conn, key, &output), S2N_ERR_SAFETY);
+                EXPECT_ERROR_WITH_ERRNO(s2n_tls13_server_nst_write(conn, &output), S2N_ERR_SAFETY);
                 EXPECT_OK(s2n_test_complete_handshake(conn, NEGOTIATED));
                 EXPECT_TRUE(s2n_resume_client_auth_ticket_allowed(conn));
                 conn->psk_params.chosen_psk = NULL;

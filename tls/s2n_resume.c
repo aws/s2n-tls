@@ -1033,20 +1033,6 @@ bool s2n_resume_client_auth_ticket_allowed(struct s2n_connection *conn)
     return chosen_psk != NULL && chosen_psk->type == S2N_PSK_TYPE_RESUMPTION;
 }
 
-/* Clients map to NONE: they default to S2N_CERT_AUTH_OPTIONAL and some paths encrypt tickets
- * on client connections, but clients never decrypt tickets. */
-static S2N_RESULT s2n_resume_ticket_auth_type(struct s2n_connection *conn, s2n_cert_auth_type *auth_type)
-{
-    RESULT_ENSURE_REF(conn);
-    RESULT_ENSURE_REF(auth_type);
-    if (conn->mode != S2N_SERVER) {
-        *auth_type = S2N_CERT_AUTH_NONE;
-        return S2N_RESULT_OK;
-    }
-    RESULT_GUARD_POSIX(s2n_connection_get_client_auth_type(conn, auth_type));
-    return S2N_RESULT_OK;
-}
-
 /* Ensures that a session ticket encryption key is used only once per ticket.
  *
  * The AES-GCM encryption scheme breaks if the same nonce is used with the same key more than once.
@@ -1116,11 +1102,7 @@ S2N_RESULT s2n_resume_encrypt_session_ticket(struct s2n_connection *conn,
     RESULT_CHECKED_MEMCPY(ticket_key.info, header.nonce, sizeof(ticket_key.info));
 
     s2n_cert_auth_type auth_type = S2N_CERT_AUTH_NONE;
-    RESULT_GUARD(s2n_resume_ticket_auth_type(conn, &auth_type));
-    if (auth_type != S2N_CERT_AUTH_NONE) {
-        /* Callers already skip tickets that are not allowed */
-        RESULT_ENSURE(s2n_resume_client_auth_ticket_allowed(conn), S2N_ERR_SAFETY);
-    }
+    RESULT_GUARD_POSIX(s2n_connection_get_client_auth_type(conn, &auth_type));
     struct s2n_blob server_name = { 0 };
     RESULT_GUARD(s2n_resume_server_name_blob(conn, &server_name));
     RESULT_GUARD(s2n_resume_generate_unique_ticket_key(&ticket_key, auth_type, &server_name));
@@ -1181,7 +1163,7 @@ S2N_RESULT s2n_resume_decrypt_session(struct s2n_connection *conn, struct s2n_st
     /* This check and the per-ticket key (client auth type and server name) decide which tickets
      * are accepted. The checks when issuing tickets only avoid issuing unusable tickets. */
     s2n_cert_auth_type auth_type = S2N_CERT_AUTH_NONE;
-    RESULT_GUARD(s2n_resume_ticket_auth_type(conn, &auth_type));
+    RESULT_GUARD_POSIX(s2n_connection_get_client_auth_type(conn, &auth_type));
     if (auth_type != S2N_CERT_AUTH_NONE) {
         RESULT_ENSURE(s2n_resume_client_auth_resumption_enabled(conn), S2N_ERR_INVALID_SESSION_TICKET);
     }
