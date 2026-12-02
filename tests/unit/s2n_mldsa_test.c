@@ -29,10 +29,10 @@ int main(int argc, char **argv)
 {
     BEGIN_TEST();
 
-    /* The AWSLC API version was bumped to 32 when ML-DSA support was added.
-     * See https://github.com/aws/aws-lc/commit/404fe0f8a79ca0f28118990a06e921b63035991c
-     */
-    if (s2n_libcrypto_awslc_api_version() >= 32) {
+    /* AWSLC_API_VERSION 32 (v1.40 to v1.49) defines the ML-DSA NIDs, but early versions
+     * need ENABLE_DILITHIUM or cannot sign with EVP_PKEY_sign. v1.50.0 (API version 33)
+     * is the first version known to work. */
+    if (s2n_libcrypto_awslc_api_version() >= 33) {
         EXPECT_TRUE(s2n_mldsa_is_supported());
     }
 
