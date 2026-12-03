@@ -183,13 +183,26 @@ pub struct Builder {
 }
 
 impl Builder {
-    /// # Warning
+    /// By default, this config has two non-recommended behaviors.
     ///
-    /// The newly created Builder will create Configs that use the default security policy.
-    /// Consider changing this depending on your security and compatibility requirements
-    /// by calling [`Builder::set_security_policy`].
-    /// See the s2n-tls usage guide:
-    /// <https://aws.github.io/s2n-tls/usage-guide/ch06-security-policies.html>
+    /// ## ⚠️ Loads System Trust Store ⚠️
+    ///
+    /// [`Builder::with_system_certs`] is `true` by default. System trust stores will
+    /// often consume 1 MB+, which is inefficient. Consider trusting only the
+    /// minimal set of CAs needed by setting `with_system_certs` to `false`, and
+    /// calling [`Builder::trust_pem`] on the minimal set of CA's.
+    ///
+    /// This behavior will be updated in a future version bump.
+    ///
+    /// ## ⚠️ Uses default security policy ⚠️
+    ///
+    /// The config will be loaded with a "good default" which controls the ciphers,
+    /// groups, version, etc that can be negotiated. This is a moving target, and
+    /// will change over time.
+    ///
+    /// Consider setting an explicit security policy to meet your compatibility
+    /// and compliance requirements through [`Builder::set_security_policy`].
+    /// Additional documentation can be found in the [s2n-tls usage guide](https://aws.github.io/s2n-tls/usage-guide/ch06-security-policies.html)
     ///
     /// Corresponds to [`s2n_config_new_minimal`],
     /// but also calls [`s2n_config_set_client_hello_cb_mode`] to set the client
@@ -498,9 +511,12 @@ impl Builder {
         Ok(self)
     }
 
+    /// Clears the trust store of all certificates. This also prevents build from reloading the default system certificates.
+    ///
     /// Corresponds to [`s2n_config_wipe_trust_store`].
     pub fn wipe_trust_store(&mut self) -> Result<&mut Self, Error> {
         unsafe { s2n_config_wipe_trust_store(self.as_mut_ptr()).into_result()? };
+        self.load_system_certs = false;
         Ok(self)
     }
 
@@ -620,6 +636,18 @@ impl Builder {
         Ok(self)
     }
 
+    /// Sets the maximum size of outgoing records (the "fragment length").
+    /// Corresponds to [`s2n_config_set_max_fragment_length`].
+    pub fn set_max_fragment_length(
+        &mut self,
+        max_fragment_length: u16,
+    ) -> Result<&mut Self, Error> {
+        unsafe {
+            s2n_config_set_max_fragment_length(self.as_mut_ptr(), max_fragment_length).into_result()
+        }?;
+        Ok(self)
+    }
+
     /// Corresponds to [`s2n_config_add_custom_x509_extension`].
     #[cfg(feature = "unstable-custom_x509_extensions")]
     pub fn add_custom_x509_extension(&mut self, extension_oid: &str) -> Result<&mut Self, Error> {
@@ -657,7 +685,7 @@ impl Builder {
             with_context(conn_ptr, |conn, context| {
                 let callback = context.cert_validation_callback_sync.as_ref();
                 callback.map(|callback| {
-                    let accepted = callback.handle_validation(conn, &mut info).unwrap();
+                    let accepted = callback.handle_validation(conn, &mut info);
                     // SAFETY: resolved from within the cert validation callback,
                     // where the owning connection is guaranteed to be alive.
                     match accepted {

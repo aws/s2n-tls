@@ -890,8 +890,11 @@ int main(int argc, char **argv)
         /* Verify collected client hello message length */
         EXPECT_EQUAL(collected_client_hello_len, sslv2_client_hello_len);
 
-        /* Verify the collected client hello matches what was sent */
-        EXPECT_BYTEARRAY_EQUAL(collected_client_hello, sslv2_client_hello, sslv2_client_hello_len);
+        /* Verify the collected client hello matches what was sent, except for the random,
+         * which is erased after parsing.
+         */
+        uint32_t random_offset = sslv2_client_hello_len - S2N_TLS_RANDOM_DATA_LEN;
+        EXPECT_BYTEARRAY_EQUAL(collected_client_hello, sslv2_client_hello, random_offset);
 
         /* Verify s2n_client_hello_get_raw_message_length correct */
         EXPECT_EQUAL(s2n_client_hello_get_raw_message_length(client_hello), sslv2_client_hello_len);
@@ -1246,6 +1249,20 @@ int main(int argc, char **argv)
         EXPECT_NULL(client_hello->raw_message.data);
         EXPECT_EQUAL(client_hello->raw_message.size, 0);
 
+        /* Verify free_handshake cleared the s2n blobs referencing the raw_message */
+        EXPECT_NULL(client_hello->cipher_suites.data);
+        EXPECT_EQUAL(client_hello->cipher_suites.size, 0);
+        EXPECT_NULL(client_hello->session_id.data);
+        EXPECT_EQUAL(client_hello->session_id.size, 0);
+        EXPECT_NULL(client_hello->compression_methods.data);
+        EXPECT_EQUAL(client_hello->compression_methods.size, 0);
+        EXPECT_NULL(client_hello->extensions.raw.data);
+        EXPECT_EQUAL(client_hello->extensions.raw.size, 0);
+        for (size_t i = 0; i < S2N_PARSED_EXTENSIONS_COUNT; i++) {
+            EXPECT_NULL(client_hello->extensions.parsed_extensions[i].extension.data);
+            EXPECT_EQUAL(client_hello->extensions.parsed_extensions[i].extension.size, 0);
+        }
+
         EXPECT_SUCCESS(s2n_shutdown(server_conn, &server_blocked));
 
         /* Wipe connection */
@@ -1548,6 +1565,38 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_stuffer_write_uint16(&server_conn->handshake.io, 100));
 
         EXPECT_FAILURE_WITH_ERRNO(s2n_parse_client_hello(server_conn), S2N_ERR_BAD_MESSAGE);
+    };
+
+    /* s2n_parse_client_hello should erase the client random from the raw message of an SSLv2 client hello */
+    {
+        uint8_t sslv2_client_hello[] = {
+            SSLv2_CLIENT_HELLO_PREFIX,
+            SSLv2_CLIENT_HELLO_CIPHER_SUITES,
+            SSLv2_CLIENT_HELLO_CHALLENGE,
+        };
+        /* The client random is the last field of an SSLv2 client hello */
+        uint8_t expected_random[] = { SSLv2_CLIENT_HELLO_CHALLENGE };
+        EXPECT_EQUAL(sizeof(expected_random), S2N_TLS_RANDOM_DATA_LEN);
+        uint32_t random_offset = sizeof(sslv2_client_hello) - S2N_TLS_RANDOM_DATA_LEN;
+
+        DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(server_conn);
+        server_conn->client_hello.sslv2 = true;
+        EXPECT_SUCCESS(s2n_stuffer_write_bytes(&server_conn->handshake.io,
+                sslv2_client_hello, sizeof(sslv2_client_hello)));
+
+        EXPECT_SUCCESS(s2n_parse_client_hello(server_conn));
+        struct s2n_client_hello *client_hello = &server_conn->client_hello;
+
+        /* The random was read from the message */
+        EXPECT_BYTEARRAY_EQUAL(client_hello->random, expected_random, S2N_TLS_RANDOM_DATA_LEN);
+
+        /* The random was erased from the raw message */
+        uint8_t zeroed_random[S2N_TLS_RANDOM_DATA_LEN] = { 0 };
+        EXPECT_EQUAL(client_hello->raw_message.size, sizeof(sslv2_client_hello));
+        EXPECT_BYTEARRAY_EQUAL(client_hello->raw_message.data + random_offset,
+                zeroed_random, S2N_TLS_RANDOM_DATA_LEN);
     };
 
     /* Test s2n_client_hello_parse_message

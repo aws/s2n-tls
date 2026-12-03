@@ -16,11 +16,12 @@
 #pragma once
 
 #include "stuffer/s2n_stuffer.h"
+#include "tls/s2n_crypto_constants.h"
 #include "utils/s2n_blob.h"
 
 #define S2N_STATE_LIFETIME_IN_NANOS           54000000000000 /* 15 hours */
 #define S2N_TLS12_STATE_SIZE_IN_BYTES         (1 + 8 + 1 + S2N_TLS_CIPHER_SUITE_LEN + S2N_TLS_SECRET_LEN + 1)
-#define S2N_TLS13_FIXED_STATE_SIZE            21
+#define S2N_TLS13_FIXED_STATE_SIZE            29
 #define S2N_TLS13_FIXED_EARLY_DATA_STATE_SIZE 3
 
 /* This is used in session ticket validation. This controls how far in the future
@@ -95,6 +96,7 @@ typedef enum {
     S2N_SERIALIZED_FORMAT_TLS13_V1,
     S2N_SERIALIZED_FORMAT_TLS12_V2,
     S2N_SERIALIZED_FORMAT_TLS12_V3,
+    S2N_SERIALIZED_FORMAT_TLS13_V2,
 } s2n_serial_format_version;
 
 /* Used to specify the format of the ticket schema before encryption.
@@ -112,3 +114,27 @@ S2N_RESULT s2n_store_to_cache(struct s2n_connection *conn);
 S2N_RESULT s2n_connection_get_session_state_size(struct s2n_connection *conn, size_t *state_size);
 S2N_RESULT s2n_deserialize_resumption_state(struct s2n_connection *conn, struct s2n_blob *psk_identity,
         struct s2n_stuffer *from);
+
+/**
+ * The state serialized into a TLS1.3 session ticket / client session.
+ *
+ * All blobs are borrowed, not owned.
+ */
+struct s2n_resumption_state_tls13 {
+    /* the serialization version of the resumption state */
+    uint8_t version;
+    /* s2n-internal protocol version representation. NOT the format used in TLS messages */
+    uint8_t condensed_protocol_version;
+    uint8_t cipher_id[S2N_TLS_CIPHER_SUITE_LEN];
+    uint64_t ticket_issue_unix_ns;
+    uint32_t ticket_age_add;
+    struct s2n_blob resumption_secret;
+    uint64_t keying_material_expiration;
+    uint32_t max_early_data_size;
+    struct s2n_blob app_protocol;
+    struct s2n_blob early_data_context;
+};
+
+S2N_RESULT s2n_resumption_state_tls13_decode(struct s2n_resumption_state_tls13 *state, struct s2n_stuffer *from);
+S2N_RESULT s2n_resumption_state_tls13_apply(struct s2n_resumption_state_tls13 *state,
+        struct s2n_connection *conn, struct s2n_blob *psk_identity);
