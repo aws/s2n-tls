@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! This test verifies that the most recent released version of
-//! s2n-tls-metrics-subscriber (currently 0.0.3) builds and runs against the
+//! s2n-tls-metrics-subscriber (currently 0.0.7) builds and runs against the
 //! mainline s2n-tls bindings.
 //!
 //! If this file fails to compile, it means mainline has broken backward
@@ -36,12 +36,12 @@ impl VecSink {
 }
 
 impl TelemetrySink for VecSink {
-    fn export_record(&self, record: &MetricRecord) {
+    fn export_record(&self, record: MetricRecord) {
         self.records.lock().unwrap().push(record.clone());
     }
 }
 
-/// The released s2n-tls-metrics-subscriber 0.0.3 must build and run
+/// The released s2n-tls-metrics-subscriber 0.0.7 must build and run
 /// a handshake against mainline s2n-tls bindings.
 #[test]
 fn old_event_subscriber_builds() {
@@ -74,7 +74,7 @@ fn old_event_subscriber_builds() {
     let handshake = &json["handshake"];
 
     // One successful handshake was recorded
-    assert_eq!(handshake["handshake_count"], 1);
+    assert_eq!(handshake["handshake_success_count"], 1);
     assert_eq!(handshake["synthetic_traffic_count"], 0);
 
     // Negotiated parameters: exactly one of each was counted

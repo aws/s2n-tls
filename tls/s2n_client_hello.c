@@ -185,10 +185,16 @@ int s2n_client_hello_free_raw_message(struct s2n_client_hello *client_hello)
 
     POSIX_GUARD(s2n_free(&client_hello->raw_message));
 
-    /* These point to data in the raw_message stuffer,
-       so we don't need to free them */
-    client_hello->cipher_suites.data = NULL;
-    client_hello->extensions.raw.data = NULL;
+    /* Need to nullifies all pointers into raw messages after they are freed,
+     * otherwise they would still point to freed memory.
+     */
+    client_hello->cipher_suites = (struct s2n_blob){ 0 };
+    client_hello->session_id = (struct s2n_blob){ 0 };
+    client_hello->compression_methods = (struct s2n_blob){ 0 };
+    client_hello->extensions.raw = (struct s2n_blob){ 0 };
+    for (size_t i = 0; i < S2N_PARSED_EXTENSIONS_COUNT; i++) {
+        client_hello->extensions.parsed_extensions[i].extension = (struct s2n_blob){ 0 };
+    }
 
     return 0;
 }
@@ -487,6 +493,7 @@ static S2N_RESULT s2n_client_hello_parse_message_impl(struct s2n_client_hello **
         const uint8_t *raw_message, uint32_t raw_message_size)
 {
     RESULT_ENSURE_REF(result);
+    RESULT_ENSURE(raw_message_size <= S2N_MAXIMUM_HANDSHAKE_MESSAGE_LENGTH, S2N_ERR_BAD_MESSAGE);
 
     DEFER_CLEANUP(struct s2n_blob mem = { 0 }, s2n_free);
     RESULT_GUARD_POSIX(s2n_alloc(&mem, sizeof(struct s2n_client_hello)));
@@ -870,7 +877,8 @@ int s2n_sslv2_client_hello_parse(struct s2n_connection *conn)
     b.data += S2N_TLS_RANDOM_DATA_LEN - challenge_length;
     b.size -= S2N_TLS_RANDOM_DATA_LEN - challenge_length;
 
-    POSIX_GUARD(s2n_stuffer_read(in, &b));
+    /* Client Hello's random field should be erased after it is read and stored */
+    POSIX_GUARD(s2n_stuffer_erase_and_read(in, &b));
 
     return 0;
 }
