@@ -82,7 +82,7 @@ S2N_RESULT s2n_stuffer_write_hex(struct s2n_stuffer *hex_out, const struct s2n_b
 
     size_t bytes_size = bytes_in->size;
     uint32_t hex_size = 0;
-    RESULT_GUARD_POSIX(s2n_mul_overflow(bytes_in->size, 2, &hex_size));
+    RESULT_GUARD_POSIX(s2n_mul_overflow(bytes_size, 2, &hex_size));
 
     RESULT_GUARD_POSIX(s2n_stuffer_reserve_space(hex_out, hex_size));
     uint8_t *out = hex_out->blob.data + hex_out->write_cursor;

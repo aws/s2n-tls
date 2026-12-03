@@ -508,7 +508,7 @@ int main(int argc, char **argv)
             DEFER_CLEANUP(struct s2n_stuffer hex_in = { 0 }, s2n_stuffer_free);
             EXPECT_SUCCESS(s2n_stuffer_alloc(&hex_in, sizeof(small_buffer)));
             EXPECT_SUCCESS(s2n_stuffer_write_str(&hex_in, "0000000000"));
-            /* Read should fail becuase the stuffer only holds 10 hex characters, instead of UINT32_MAX/2 as it claimed. */
+            /* Read should fail because the stuffer only holds 10 hex characters, instead of UINT32_MAX/2 as it claimed. */
             EXPECT_ERROR_WITH_ERRNO(s2n_stuffer_read_hex(&hex_in, &max_blob), S2N_ERR_BAD_HEX);
         };
     };
