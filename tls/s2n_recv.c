@@ -85,6 +85,10 @@ static S2N_RESULT s2n_recv_buffer_in(struct s2n_connection *conn, size_t min_siz
     return S2N_RESULT_OK;
 }
 
+/**
+ * An S2N_SUCCESS return from this method means that a full record is available
+ * in plaintext in conn->in.
+ */
 int s2n_read_full_record(struct s2n_connection *conn, uint8_t *record_type, int *isSSLv2)
 {
     *isSSLv2 = 0;
@@ -118,7 +122,10 @@ int s2n_read_full_record(struct s2n_connection *conn, uint8_t *record_type, int 
         *isSSLv2 = 1;
         WITH_ERROR_BLINDING(conn, POSIX_GUARD(s2n_sslv2_record_header_parse(conn, record_type, &conn->client_hello.legacy_version, &fragment_length)));
     } else {
-        WITH_ERROR_BLINDING(conn, POSIX_GUARD(s2n_record_header_parse(conn, record_type, &fragment_length)));
+        struct s2n_record_header header = { 0 };
+        WITH_ERROR_BLINDING(conn, POSIX_GUARD(s2n_record_header_parse(conn, &header)));
+        *record_type = header.content_type;
+        fragment_length = header.length;
     }
 
     /* Read enough to have the whole record */
@@ -203,12 +210,12 @@ ssize_t s2n_recv_impl(struct s2n_connection *conn, void *buf, ssize_t size_signe
                 break;
             }
 
-            /* If we get here, it's an error condition. 
-             * For stateful resumption, invalidate the session on error to prevent resumption with 
-             * potentially corrupted session state. This ensures that a bad session state does not 
+            /* If we get here, it's an error condition.
+             * For stateful resumption, invalidate the session on error to prevent resumption with
+             * potentially corrupted session state. This ensures that a bad session state does not
              * lead to repeated failures during resumption attempts.
              */
-            if (s2n_errno != S2N_ERR_IO_BLOCKED && s2n_allowed_to_cache_connection(conn) && conn->session_id_len) {
+            if (s2n_errno != S2N_ERR_IO_BLOCKED && s2n_allowed_to_cache_connection(conn) > 0 && conn->session_id_len) {
                 conn->config->cache_delete(conn, conn->config->cache_delete_data, conn->session_id, conn->session_id_len);
             }
 
@@ -237,6 +244,13 @@ ssize_t s2n_recv_impl(struct s2n_connection *conn, void *buf, ssize_t size_signe
 
         if (record_type != TLS_APPLICATION_DATA) {
             switch (record_type) {
+                case TLS_CHANGE_CIPHER_SPEC:
+                    /* CCS records are discarded. In TLS 1.3, CCS is a no-op
+                     * for middlebox compatibility (RFC 8446 Section 5) and is
+                     * only expected during the handshake. Post-handshake CCS
+                     * is now rejected by s2n_record_parse, so this case is
+                     * only reachable during the handshake or for TLS 1.2. */
+                    break;
                 case TLS_ALERT:
                     POSIX_GUARD(s2n_process_alert_fragment(conn));
                     break;
@@ -250,6 +264,8 @@ ssize_t s2n_recv_impl(struct s2n_connection *conn, void *buf, ssize_t size_signe
                     }
                     break;
                 }
+                default:
+                    POSIX_BAIL(S2N_ERR_BAD_MESSAGE);
             }
             POSIX_GUARD_RESULT(s2n_record_wipe(conn));
             continue;
@@ -290,6 +306,9 @@ ssize_t s2n_recv_impl(struct s2n_connection *conn, void *buf, ssize_t size_signe
 
 ssize_t s2n_recv(struct s2n_connection *conn, void *buf, ssize_t size, s2n_blocked_status *blocked)
 {
+    POSIX_ENSURE_REF(blocked);
+    *blocked = S2N_BLOCKED_ON_READ;
+
     POSIX_ENSURE_REF(conn);
     POSIX_ENSURE(!conn->recv_in_use, S2N_ERR_REENTRANCY);
     conn->recv_in_use = true;

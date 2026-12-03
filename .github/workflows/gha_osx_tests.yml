@@ -18,7 +18,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout Dependencies
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Prebuild
         run: |
@@ -27,3 +27,4 @@ jobs:
       - name: Build
         run: |
           .github/s2n_osx.sh
+

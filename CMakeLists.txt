@@ -44,6 +44,7 @@ option(S2N_INTEG_TESTS "Enable the integrationv2 tests" OFF)
 option(S2N_FAST_INTEG_TESTS "Enable the integrationv2 with more parallelism, only has effect if S2N_INTEG_TESTS=ON" ON)
 option(S2N_INSTALL_S2NC_S2ND "Install the binaries s2nc and s2nd" OFF)
 option(S2N_USE_CRYPTO_SHARED_LIBS "For S2N to use shared libs in Findcrypto" OFF)
+option(S2N_AWSLC_DIST_PKG "Link against a distribution-packaged AWS-LC (built with ENABLE_DIST_PKG)" OFF)
 option(TSAN "Enable ThreadSanitizer to test thread safety" OFF)
 option(ASAN "Enable AddressSanitizer to test memory safety" OFF)
 option(SECCOMP "Link with seccomp and run seccomp tests" OFF)
@@ -283,6 +284,24 @@ if (S2N_INTERN_LIBCRYPTO)
     message(STATUS "Enabling libcrypto interning")
 endif()
 
+if (S2N_AWSLC_DIST_PKG)
+    # Config mode can resolve libcrypto before Findcrypto runs, so verify the
+    # resolved target is actually the dist package. Fail rather than fall back.
+    set(DIST_PKG_LOCATION "")
+    foreach(LOCATION_PROPERTY IMPORTED_LOCATION IMPORTED_LOCATION_RELEASE IMPORTED_LOCATION_RELWITHDEBINFO IMPORTED_LOCATION_MINSIZEREL IMPORTED_LOCATION_DEBUG IMPORTED_LOCATION_NOCONFIG)
+        get_target_property(DIST_PKG_LOCATION ${LINK_LIB} ${LOCATION_PROPERTY})
+        if (DIST_PKG_LOCATION)
+            break()
+        endif()
+    endforeach()
+    if (NOT DIST_PKG_LOCATION MATCHES "libcrypto-awslc")
+        message(FATAL_ERROR
+            "S2N_AWSLC_DIST_PKG is set, but libcrypto resolved to "
+            "'${DIST_PKG_LOCATION}' instead of a distribution-packaged AWS-LC "
+            "(libcrypto-awslc).")
+    endif()
+endif()
+
 if (NOT DEFINED CMAKE_AR)
     message(STATUS "CMAKE_AR undefined, setting to `ar` by default")
     SET(CMAKE_AR ar)
@@ -334,13 +353,20 @@ function(feature_probe PROBE_NAME)
     file(READ "${CMAKE_CURRENT_LIST_DIR}/tests/features/${PROBE_NAME}.flags" PROBE_FILE)
     string(REPLACE "\n" "" PROBE_FLAGS "${PROBE_FILE}")
 
+    # On macOS, NO_SYSTEM_FROM_IMPORTED forces imported target (aws-lc) includes
+    # to use -I instead of -isystem, so they outrank the baked-in /usr/local/include.
+    set(PROBE_CMAKE_FLAGS ${ADDITIONAL_FLAGS})
+    if (APPLE)
+        list(APPEND PROBE_CMAKE_FLAGS "-DCMAKE_NO_SYSTEM_FROM_IMPORTED=ON")
+    endif()
+
     # Try to compile the probe with the given flags
     try_compile(
         IS_AVAILABLE
         ${CMAKE_BINARY_DIR}
         SOURCES "${CMAKE_CURRENT_LIST_DIR}/tests/features/${PROBE_NAME}.c"
         LINK_LIBRARIES ${LINK_LIB} ${OS_LIBS}
-        CMAKE_FLAGS ${ADDITIONAL_FLAGS}
+        CMAKE_FLAGS ${PROBE_CMAKE_FLAGS}
         COMPILE_DEFINITIONS -I "${CMAKE_CURRENT_LIST_DIR}" -include "${CMAKE_CURRENT_LIST_DIR}/utils/s2n_prelude.h" -c ${GLOBAL_FLAGS} ${PROBE_FLAGS}
         ${ARGN}
         OUTPUT_VARIABLE TRY_COMPILE_OUTPUT
@@ -479,6 +505,13 @@ else()
     target_link_libraries(${PROJECT_NAME} PUBLIC ${LINK_LIB})
 endif()
 
+# On macOS x64, XCode's Clang has -I/usr/local/include baked in, which can
+# shadow libcrypto headers from imported targets (propagated with -isystem).
+# Force -I for imported target includes so aws-lc headers take priority.
+if (APPLE)
+    set_target_properties(${PROJECT_NAME} PROPERTIES NO_SYSTEM_FROM_IMPORTED ON)
+endif()
+
 target_link_libraries(${PROJECT_NAME} PUBLIC ${OS_LIBS})
 if (NOT WIN32)
     # On Windows, math functions are part of the C runtime; no separate libm exists.
@@ -610,24 +643,13 @@ if (BUILD_TESTING)
 
             # Tests that use fork()
             s2n_examples_test
-            s2n_fragmentation_coalescing_test
-            s2n_handshake_test
             s2n_init_test
             s2n_io_test
             s2n_key_update_threads_test
-            s2n_malformed_handshake_test
-            s2n_mem_allocator_test
             s2n_random_test
-            s2n_release_non_empty_buffers_test
-            s2n_self_talk_alerts_test
             s2n_self_talk_broken_pipe_test
             s2n_self_talk_client_hello_cb_test
-            s2n_self_talk_custom_io_test
-            s2n_self_talk_min_protocol_version_test
             s2n_self_talk_nonblocking_test
-            s2n_self_talk_session_id_test
-            s2n_self_talk_tls12_test
-            s2n_self_talk_tls13_test
         )
         foreach(excluded ${S2N_WINDOWS_EXCLUDE_TESTS})
             list(REMOVE_ITEM UNITTESTS_SRC

@@ -82,6 +82,9 @@
 //! #### Warning:
 //! While performing the new handshake, `poll_recv` will write, not just read.
 //! This may violate assumptions your application is making about IO operations.
+//! Additionally the renegotiate feature is fundamentally incompatible with other Connection recv
+//! functions, like in the split feature: `Connection::split::ReadHalf::poll_recv`. Do not call them
+//! if you turn on the renegotiate feature, they will not correctly perform renegotiation.
 //!
 //! ## Detailed limitations
 //!
@@ -292,7 +295,7 @@ impl Connection {
     /// Corresponds to [`s2n_renegotiate`].
     pub fn poll_renegotiate(&mut self, buf: &mut [u8]) -> (Poll<Result<(), Error>>, usize) {
         let buf_len: isize = buf.len().try_into().unwrap_or(0);
-        let buf_ptr = buf.as_ptr() as *mut ::libc::c_void;
+        let buf_ptr = buf.as_mut_ptr() as *mut ::libc::c_void;
         self.poll_renegotiate_raw(buf_ptr, buf_len)
     }
 
@@ -922,7 +925,9 @@ mod tests {
             _: *const u8,
             _: u32,
         ) -> libc::c_int {
-            errno::set_errno(errno::Errno(libc::EWOULDBLOCK));
+            // Signal a blocked send to s2n. See crate::testing::set_io_would_block
+            // for the platform errno-channel details.
+            crate::testing::set_io_would_block();
             -1
         }
 

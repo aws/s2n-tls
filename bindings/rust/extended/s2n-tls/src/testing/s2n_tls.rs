@@ -421,6 +421,10 @@ mod tests {
         Ok(())
     }
 
+    // Uses `SSL_CERT_FILE`, which s2n reads via the C `getenv`. On Windows the
+    // `temp_env` var below only updates the Win32 environment, which `getenv`
+    // doesn't see, so the cert never loads. Gate the test out since there is a test limitation.
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn system_certs_loaded_by_default() -> Result<(), Error> {
         let keypair = CertKeyPair::default();
@@ -440,6 +444,9 @@ mod tests {
         })
     }
 
+    // See system_certs_loaded_by_default: the `temp_env` `SSL_CERT_FILE` var
+    // isn't visible to the C `getenv` that s2n uses on Windows.
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn disable_loading_system_certs() -> Result<(), Error> {
         let keypair = CertKeyPair::default();
@@ -472,6 +479,37 @@ mod tests {
                 }
                 TestPair::handshake_with_config(&config_with_system_certs)?;
             }
+            Ok(())
+        })
+    }
+
+    // See system_certs_loaded_by_default: the `temp_env` `SSL_CERT_FILE` var
+    // isn't visible to the C `getenv` that s2n uses on Windows.
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn wipe_trust_store_prevents_loading_system_certs() -> Result<(), Error> {
+        let keypair = CertKeyPair::default();
+        let other_ca = SniTestCerts::AlligatorRsa.get();
+
+        // Load the server certificate into the trust store by overriding the OpenSSL default
+        // certificate location.
+        temp_env::with_var("SSL_CERT_FILE", Some(keypair.cert_path()), || {
+            let mut builder = Builder::new();
+            builder
+                .load_pem(keypair.cert(), keypair.key())?
+                .set_security_policy(&security::DEFAULT_TLS13)?
+                .set_verify_host_callback(InsecureAcceptAllCertificatesHandler {})?;
+
+            // Override the system certificates by pinning trust to a single CA,
+            // which does not issue the server certificate.
+            builder.wipe_trust_store()?;
+            builder.trust_pem(other_ca.ca_cert())?;
+
+            // The system certificates must not be reloaded by build(), so the server
+            // certificate remains untrusted despite being in the system trust store.
+            let config = builder.build()?;
+            let error = TestPair::handshake_with_config(&config).unwrap_err();
+            assert_eq!(error.name(), "S2N_ERR_CERT_UNTRUSTED");
             Ok(())
         })
     }
@@ -580,7 +618,7 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "unstable-ktls")]
+    #[cfg(all(feature = "unstable-ktls", not(windows)))]
     #[test]
     fn key_updates() -> Result<(), Error> {
         use crate::{connection::KeyUpdateCount, enums::PeerKeyUpdate};

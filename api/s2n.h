@@ -245,13 +245,16 @@ S2N_API extern int s2n_init(void);
  */
 S2N_API extern int s2n_cleanup(void);
 
-/*
+/**
  * Performs a complete deinitialization and cleanup of the s2n-tls library.
  *
  * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
  */
 S2N_API extern int s2n_cleanup_final(void);
 
+/**
+ * Indicates whether s2n-tls is operating in FIPS mode.
+ */
 typedef enum {
     S2N_FIPS_MODE_DISABLED = 0,
     S2N_FIPS_MODE_ENABLED,
@@ -329,8 +332,6 @@ S2N_API extern int s2n_config_free_cert_chain_and_key(struct s2n_config *config)
 /**
  * Callback function type used to get the system time.
  *
- * @param void* A pointer to arbitrary data for use within the callback
- * @param uint64_t* A pointer that the callback will set to the time in nanoseconds
  * The function should return 0 on success and -1 on failure.
  */
 typedef int (*s2n_clock_time_nanoseconds)(void *, uint64_t *);
@@ -924,6 +925,9 @@ S2N_API extern int s2n_config_wipe_trust_store(struct s2n_config *config);
  */
 S2N_API extern int s2n_config_load_system_certs(struct s2n_config *config);
 
+/**
+ * Toggles whether generated signatures are verified before being sent.
+ */
 typedef enum {
     S2N_VERIFY_AFTER_SIGN_DISABLED,
     S2N_VERIFY_AFTER_SIGN_ENABLED
@@ -1056,7 +1060,7 @@ S2N_API extern int s2n_config_set_check_stapled_ocsp_response(struct s2n_config 
  */
 S2N_API extern int s2n_config_disable_x509_time_verification(struct s2n_config *config);
 
-/* Disable TLS intent verification for received certificates.
+/** Disable TLS intent verification for received certificates.
  *
  * By default, s2n-tls will verify that received certificates set Key Usage / Extended Key Usage
  * fields that are consistent with the current TLS context (e.g. checking that serverAuth is set
@@ -1258,6 +1262,30 @@ S2N_API extern int s2n_config_send_max_fragment_length(struct s2n_config *config
  * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
  */
 S2N_API extern int s2n_config_accept_max_fragment_length(struct s2n_config *config);
+
+/**
+ * Sets the maximum size of outgoing record payloads (the "fragment length") for all
+ * connections using this configuration.
+ *
+ * This is the config-level equivalent of `s2n_connection_prefer_throughput` and
+ * `s2n_connection_prefer_low_latency`, but accepts any fragment length rather
+ * than a fixed preset.
+ *
+ * `max_fragment_length` must be greater than 0 and no larger than the TLS maximum
+ * fragment length of 16384 (2^14) bytes.
+ *
+ * @note A TLS negotiated maximum fragment length (see `s2n_config_send_max_fragment_length`
+ * and `s2n_config_accept_max_fragment_length`) overrides this preference: the
+ * smaller of the two values is used for a connection.
+ *
+ * @note This setting only affects outgoing records. It does not limit the size
+ * of records received from the peer.
+ *
+ * @param config The configuration object being updated
+ * @param max_fragment_length The maximum outgoing fragment length, in bytes
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
+ */
+S2N_API extern int s2n_config_set_max_fragment_length(struct s2n_config *config, uint16_t max_fragment_length);
 
 /**
  * Sets the lifetime of the cached session state. The default value is 15 hours.
@@ -1903,6 +1931,18 @@ S2N_API extern int s2n_connection_prefer_throughput(struct s2n_connection *conn)
 S2N_API extern int s2n_connection_prefer_low_latency(struct s2n_connection *conn);
 
 /**
+ * Gets the maximum size of outgoing record payloads (the "fragment length") for the connection.
+ *
+ * If kTLS is enabled for sending, the kernel sizes records and the TLS maximum
+ * fragment length is returned.
+ *
+ * @param conn A pointer to the connection object.
+ * @param max_fragment_length The maximum outgoing fragment length, in bytes.
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
+ */
+S2N_API extern int s2n_connection_get_max_fragment_length(struct s2n_connection *conn, uint16_t *max_fragment_length);
+
+/**
  * Configure the connection to reduce potentially expensive calls to recv.
  *
  * If this setting is disabled, s2n-tls will call read twice for every TLS record,
@@ -2514,8 +2554,8 @@ S2N_API extern int s2n_connection_set_client_auth_type(struct s2n_connection *co
  * @warning The buffer pointed to by `cert_chain_out` shares its lifetime with the s2n_connection object.
  *
  * @param conn A pointer to the s2n_connection object
- * @param cert_chain_out A pointer that's set to the client certificate chain.
- * @param cert_chain_len A pointer that's set to the size of the `cert_chain_out` buffer.
+ * @param der_cert_chain_out A pointer that's set to the client certificate chain.
+ * @param cert_chain_len A pointer that's set to the size of the `der_cert_chain_out` buffer.
  * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
  */
 S2N_API extern int s2n_connection_get_client_cert_chain(struct s2n_connection *conn, uint8_t **der_cert_chain_out, uint32_t *cert_chain_len);
@@ -2846,7 +2886,7 @@ S2N_API extern int s2n_connection_get_selected_client_cert_digest_algorithm(stru
  * https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-18
  *
  * @param conn A pointer to the s2n connection
- * @param group_name A pointer that will be set to the signature scheme name.
+ * @param scheme_name A pointer that will be set to the signature scheme name.
  * @returns S2N_SUCCESS on success, S2N_FAILURE otherwise.
  */
 S2N_API extern int s2n_connection_get_signature_scheme(struct s2n_connection *conn, const char **scheme_name);
@@ -2926,6 +2966,9 @@ S2N_API extern int s2n_cert_get_der(const struct s2n_cert *cert, const uint8_t *
  * The `s2n_cert_chain_and_key` parameter must be allocated by the caller using the `s2n_cert_chain_and_key_new` API
  * prior to this function call and must be empty. To free the memory associated with the `s2n_cert_chain_and_key` object use the 
  * `s2n_cert_chain_and_key_free` API.
+ * 
+ * This will include the root CA, even if it was elided from the actual Certificate
+ * message.
  * 
  * @param conn A pointer to the s2n_connection object being read.
  * @param cert_chain The returned validated peer certificate chain `cert_chain` retrieved from the s2n connection.
@@ -3057,6 +3100,9 @@ S2N_API int s2n_psk_set_hmac(struct s2n_psk *psk, s2n_psk_hmac hmac);
  * If a PSK with a duplicate identity is found, an error is returned and the PSK is not added to the list.
  * Note that a copy of `psk` is stored on the connection. The user is still responsible for freeing the 
  * memory associated with `psk`.
+ *
+ * PSKs must be appended before the handshake chooses a PSK. If a PSK has already been chosen for
+ * the connection, this method fails with `S2N_ERR_INVALID_STATE`.
  *
  * @param conn A pointer to the s2n_connection object that contains the list of PSKs supported.
  * @param psk A pointer to the `s2n_psk` object to be appended to the list of PSKs on the s2n connection.
@@ -3298,7 +3344,7 @@ S2N_API extern int s2n_connection_get_client_hello_version(struct s2n_connection
  * and should never be set higher than TLS1.2. Therefore this method should only be used
  * for logging or fingerprinting.
  *
- * @param conn A pointer to the client hello struct
+ * @param ch A pointer to the client hello struct
  * @param out The protocol version in the record header containing the Client Hello.
  */
 S2N_API extern int s2n_client_hello_get_legacy_record_version(struct s2n_client_hello *ch, uint8_t *out);
@@ -3353,7 +3399,7 @@ typedef enum {
  * occurs after certificate selection.
  *
  * @param conn A pointer to the connection
- * @param cert_match An enum indicating whether or not the server found a certificate
+ * @param match_status An enum indicating whether or not the server found a certificate
  * that matched the client's SNI extension.
  * @returns S2N_SUCCESS on success. S2N_FAILURE on failure.
  */
@@ -3399,6 +3445,12 @@ S2N_API extern int s2n_connection_get_master_secret(const struct s2n_connection 
  * @note This is currently only available with TLS 1.3 connections which have finished a handshake.
  *
  * @param conn A pointer to the connection
+ * @param label The exporter label used to generate the keying material.
+ * @param label_length The length of the label.
+ * @param context The context value used to generate the keying material.
+ * @param context_length The length of the context.
+ * @param output A pointer to the buffer to write the exported keying material into.
+ * @param output_length The desired length of the keying material to export.
  * @returns A POSIX error signal. If an error was returned, the value contained in `output` should be considered invalid.
  */
 S2N_API extern int s2n_connection_tls_exporter(struct s2n_connection *conn,
@@ -3497,6 +3549,28 @@ S2N_API extern int s2n_connection_get_alert(struct s2n_connection *conn);
 S2N_API extern const char *s2n_connection_get_handshake_type_name(struct s2n_connection *conn);
 
 /**
+ * Indicates whether the TLS handshake is fully complete.
+ *
+ * "Complete" means all handshake messages have been sent and received,
+ * including the TLS 1.2 server Finished message. Once this returns true,
+ * the connection is ready for application data.
+ * If negotiation fails, the handshake state machine does not reach this
+ * terminal state, so this function returns false, not true. Callers
+ * should rely on the return value of `s2n_negotiate()` to detect failure,
+ * not on this function.
+ * 
+ * For a connection restored with `s2n_connection_deserialize()`, this always
+ * returns true, since deserialization does not replay or restore the
+ * handshake state machine itself: it only marks the connection as having
+ * completed a handshake prior to serialization.
+ *
+ * @param conn A pointer to the s2n_connection
+ * @returns true if the handshake is complete, false if still in progress,
+ *          if it failed, or if `conn` is NULL.
+ */
+S2N_API extern bool s2n_connection_handshake_complete(struct s2n_connection *conn);
+
+/**
  * Function to return the last TLS message that was processed. The returned format is a human readable string.
  * @param conn A pointer to the s2n connection
  * @returns The last message name in the TLS state machine, e.g. "SERVER_HELLO", "APPLICATION_DATA". 
@@ -3511,7 +3585,7 @@ struct s2n_async_pkey_op;
 /**
  * Sets whether or not a connection should enforce strict signature validation during the
  * `s2n_async_pkey_op_apply` call.
- *
+ * 
  * `mode` can take the following values:
  * - `S2N_ASYNC_PKEY_VALIDATION_FAST` - default behavior: s2n-tls will perform only the minimum validation required for safe use of the asyn pkey operation.
  * - `S2N_ASYNC_PKEY_VALIDATION_STRICT` - in addition to the previous checks, s2n-tls will also ensure that the signature created as a result of the async private key sign operation matches the public key on the connection.
@@ -3574,6 +3648,9 @@ S2N_API extern int s2n_async_pkey_op_perform(struct s2n_async_pkey_op *op, s2n_c
  * * Can only be called once. Any subsequent calls will produce a `S2N_ERR_T_USAGE` error.
  * * Safe to call from inside s2n_async_pkey_fn
  * * Safe to call from a different thread, as long as no other thread is operating on `op`.
+ * * MUST NOT be called concurrently with `s2n_negotiate`, `s2n_send`, or `s2n_recv` on the
+ *   same `conn`. `s2n_async_pkey_op_apply` mutates connection state that those methods also
+ *   access, and s2n-tls does not synchronize access to a single `s2n_connection`.
  *
  * @param op An opaque object representing the private key operation
  * @param conn The connection associated with the operation that should be unblocked
@@ -3963,7 +4040,7 @@ S2N_API int s2n_offered_early_data_accept(struct s2n_offered_early_data *early_d
 S2N_API int s2n_config_get_supported_groups(struct s2n_config *config, uint16_t *groups, uint16_t groups_count_max,
         uint16_t *groups_count);
 
-/* Indicates which serialized connection version will be provided. The default value is
+/** Indicates which serialized connection version will be provided. The default value is
  * S2N_SERIALIZED_CONN_NONE, which indicates the feature is off.
  */
 typedef enum {
@@ -4061,7 +4138,7 @@ S2N_API int s2n_connection_serialize(struct s2n_connection *conn, uint8_t *buffe
  */
 S2N_API int s2n_connection_deserialize(struct s2n_connection *conn, uint8_t *buffer, uint32_t buffer_length);
 
-/* Load all acceptable certificate authorities from the currently configured trust store.
+/** Load all acceptable certificate authorities from the currently configured trust store.
  *
  * The loaded certificate authorities will be advertised during the handshake.
  * This can help your peer select a certificate if they have multiple certificate
@@ -4082,6 +4159,32 @@ S2N_API int s2n_connection_deserialize(struct s2n_connection *conn, uint8_t *buf
  * @returns S2N_SUCCESS on success. S2N_FAILURE on failure.
  */
 S2N_API int s2n_config_set_cert_authorities_from_trust_store(struct s2n_config *config);
+
+/**
+ * Get the mode of this connection, client or server.
+ */
+S2N_API s2n_mode s2n_connection_get_mode(struct s2n_connection *conn);
+
+/**
+ * Gets a string describing the public key algorithm and parameters of the
+ * leaf certificate for the specified connection mode.
+ *
+ * The returned string format depends on the key type:
+ * - RSA: "rsa2048", "rsa3072", "rsa4096", or "rsa<keysize>" for other sizes
+ * - ECDSA: "ecdsa_secp256r1", "ecdsa_secp384r1", "ecdsa_secp521r1"
+ * - ML-DSA: "mldsa44", "mldsa65", "mldsa87"
+ *
+ * @param conn A pointer to the s2n_connection object.
+ * @param mode S2N_SERVER for server certificate, S2N_CLIENT for client certificate.
+ * @param output Buffer to write the null-terminated result string.
+ * @param output_size On input, the size of the output buffer. On output, the
+ *                    number of bytes written (including null terminator), or
+ *                    the required size if the buffer is too small.
+ *
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure.
+ */
+S2N_API extern int s2n_conn_get_signature_public_key_type(struct s2n_connection *conn,
+        s2n_mode mode, char *output, uint32_t *output_size);
 
 #ifdef __cplusplus
 }

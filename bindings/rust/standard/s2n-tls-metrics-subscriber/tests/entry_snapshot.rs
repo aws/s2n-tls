@@ -7,10 +7,7 @@
 
 use metrique_writer::format::Format;
 use metrique_writer_format_emf::Emf;
-use s2n_tls::{
-    security::DEFAULT_TLS13,
-    testing::{build_config, config_builder},
-};
+use s2n_tls::{security::DEFAULT_TLS13, testing::CertKeyPair};
 use s2n_tls_metrics_subscriber::{
     AggregatedMetricsSubscriber, Attribution, MetricRecord, TelemetrySink,
 };
@@ -19,8 +16,8 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone)]
 struct CaptureSink(Arc<Mutex<Vec<MetricRecord>>>);
 impl TelemetrySink for CaptureSink {
-    fn export_record(&self, record: &MetricRecord) {
-        self.0.lock().unwrap().push(record.clone());
+    fn export_record(&self, record: MetricRecord) {
+        self.0.lock().unwrap().push(record);
     }
 }
 
@@ -28,10 +25,23 @@ impl TelemetrySink for CaptureSink {
 /// is stable across runs.
 fn normalize(value: &mut serde_json::Value) {
     if let Some(obj) = value.as_object_mut() {
-        // Zero out timing fields
+        // Redact timing fields. The timings are emitted with an occurrence
+        // count (so consumers can compute an average), and that count *is*
+        // deterministic, so only the duration itself is replaced: the snapshot
+        // still asserts on how many handshakes the durations cover.
         for key in ["handshake_duration_us", "handshake_compute_us"] {
-            if obj.contains_key(key) {
-                obj.insert(key.to_owned(), serde_json::json!("<DURATION>"));
+            match obj.get_mut(key) {
+                // `{"Values": [<duration>], "Counts": [<n>]}`
+                Some(serde_json::Value::Object(metric)) => {
+                    if let Some(values) = metric.get_mut("Values").and_then(|v| v.as_array_mut()) {
+                        for value in values {
+                            *value = serde_json::json!("<DURATION>");
+                        }
+                    }
+                }
+                // A bare duration, emitted when there's a single occurrence.
+                Some(other) => *other = serde_json::json!("<DURATION>"),
+                None => {}
             }
         }
         // Zero out the EMF timestamp
@@ -69,13 +79,44 @@ fn entry_emf_snapshot() {
     );
 
     let server_config = {
-        let mut c = config_builder(&DEFAULT_TLS13).unwrap();
+        let keypair = CertKeyPair::from_path(
+            "permutations/rsae_pkcs_4096_sha384/",
+            "server-chain",
+            "server-key",
+            "ca-cert",
+        );
+        let mut c = s2n_tls::config::Builder::new();
+        c.set_security_policy(&DEFAULT_TLS13).unwrap();
+        c.load_pem(keypair.cert(), keypair.key()).unwrap();
+        c.trust_pem(keypair.cert()).unwrap();
+        c.set_verify_host_callback(s2n_tls::testing::InsecureAcceptAllCertificatesHandler {})
+            .unwrap();
         c.set_event_subscriber(subscriber.clone()).unwrap();
         c.build().unwrap()
     };
-    let client_config = build_config(&DEFAULT_TLS13).unwrap();
-    let mut pair = s2n_tls::testing::TestPair::from_configs(&client_config, &server_config);
-    pair.handshake().unwrap();
+    let client_config = {
+        let keypair = CertKeyPair::from_path(
+            "permutations/rsae_pkcs_4096_sha384/",
+            "server-chain",
+            "server-key",
+            "ca-cert",
+        );
+        let mut c = s2n_tls::config::Builder::new();
+        c.set_security_policy(&DEFAULT_TLS13).unwrap();
+        c.load_pem(keypair.cert(), keypair.key()).unwrap();
+        c.trust_pem(keypair.cert()).unwrap();
+        c.with_system_certs(false).unwrap();
+        c.set_verify_host_callback(s2n_tls::testing::InsecureAcceptAllCertificatesHandler {})
+            .unwrap();
+        c.build().unwrap()
+    };
+    // Two successful handshakes, so the occurrence count attached to the timing
+    // metrics is visible in the snapshot and distinguishable from the (single)
+    // failed handshake below, which contributes no timing at all.
+    for _ in 0..2 {
+        let mut pair = s2n_tls::testing::TestPair::from_configs(&client_config, &server_config);
+        pair.handshake().unwrap();
+    }
 
     // Failed handshake: client does not trust the server cert, shuts down
     // (sending close_notify), and the server receives the alert.

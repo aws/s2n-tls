@@ -1,6 +1,7 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#[cfg(not(target_os = "windows"))]
 use errno::{set_errno, Errno};
 use s2n_tls::{
     config::Config,
@@ -12,6 +13,7 @@ use std::{
     fmt,
     future::Future,
     io,
+    mem::MaybeUninit,
     os::raw::{c_int, c_void},
     pin::Pin,
     task::{
@@ -156,6 +158,33 @@ where
     shutdown_error: Option<Error>,
 }
 
+struct ClearIoOnDrop<'a, S, C>
+where
+    C: AsRef<Connection> + AsMut<Connection> + Unpin,
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    tls: &'a mut TlsStream<S, C>,
+}
+
+impl<S, C> Drop for ClearIoOnDrop<'_, S, C>
+where
+    C: AsRef<Connection> + AsMut<Connection> + Unpin,
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    fn drop(&mut self) {
+        let conn = self.tls.as_mut();
+        let _ = conn.set_receive_callback(None);
+        let _ = conn.set_send_callback(None);
+
+        // SAFETY: a null context is never dereferenced by s2n-tls
+        unsafe {
+            let _ = conn.set_receive_context(std::ptr::null_mut());
+            let _ = conn.set_send_context(std::ptr::null_mut());
+        }
+        let _ = conn.set_waker(None);
+    }
+}
+
 impl<S, C> TlsStream<S, C>
 where
     C: AsRef<Connection> + AsMut<Connection> + Unpin,
@@ -169,6 +198,34 @@ where
     ///Access the mutable reference to the underlaying io stream
     pub fn get_mut(&mut self) -> &mut S {
         &mut self.stream
+    }
+
+    /// Consumes the `TlsStream`, returning its [`Connection`]
+    /// (or [`Builder::Output`](Builder)) and IO stream.
+    ///
+    /// Inverse of [`TlsStream::from_parts`]. All TLS state, including any data
+    /// s2n-tls has already buffered, stays with the returned connection.
+    ///
+    /// Only call this at a quiescent point: after the handshake and while no
+    /// read, write, or shutdown future is in flight. Any in-flight blinding
+    /// timer is dropped, but the connection retains its remaining blinding
+    /// delay and re-applies it on the next poll.
+    pub fn into_parts(self) -> (C, S) {
+        (self.conn, self.stream)
+    }
+
+    /// Reassembles a `TlsStream` from a [`Connection`] (or
+    /// [`Builder::Output`](Builder)) and IO stream from [`TlsStream::into_parts`].
+    ///
+    /// Inverse of [`TlsStream::into_parts`]. The connection must already be
+    /// negotiated; this does not perform a handshake.
+    pub fn from_parts(conn: C, stream: S) -> Self {
+        TlsStream {
+            conn,
+            stream,
+            blinding: None,
+            shutdown_error: None,
+        }
     }
 
     async fn open(conn: C, stream: S) -> Result<Self, Error> {
@@ -194,25 +251,21 @@ where
         // because the raw pointers provide no lifetime or memory guarantees.
         // We protect against this by pinning the stream during the action
         // and clearing the context afterwards.
+        let guard = ClearIoOnDrop { tls: self };
+        let context = (&raw mut *guard.tls).cast::<c_void>();
+
+        let conn = guard.tls.as_mut();
+        conn.set_receive_callback(Some(Self::recv_io_cb))?;
+        conn.set_send_callback(Some(Self::send_io_cb))?;
+
         unsafe {
-            let context = self as *mut Self as *mut c_void;
-
-            self.as_mut().set_receive_callback(Some(Self::recv_io_cb))?;
-            self.as_mut().set_send_callback(Some(Self::send_io_cb))?;
-            self.as_mut().set_receive_context(context)?;
-            self.as_mut().set_send_context(context)?;
-            self.as_mut().set_waker(Some(ctx.waker()))?;
-            self.as_mut().set_blinding(Blinding::SelfService)?;
-
-            let result = action(Pin::new(self));
-
-            self.as_mut().set_receive_callback(None)?;
-            self.as_mut().set_send_callback(None)?;
-            self.as_mut().set_receive_context(std::ptr::null_mut())?;
-            self.as_mut().set_send_context(std::ptr::null_mut())?;
-            self.as_mut().set_waker(None)?;
-            result
+            conn.set_receive_context(context)?;
+            conn.set_send_context(context)?;
         }
+        conn.set_waker(Some(ctx.waker()))?;
+        conn.set_blinding(Blinding::SelfService)?;
+
+        action(Pin::new(&mut *guard.tls))
     }
 
     fn poll_io<F>(ctx: *mut c_void, action: F) -> c_int
@@ -232,17 +285,48 @@ where
         match res {
             Poll::Ready(Ok(len)) => len as c_int,
             Poll::Pending => {
-                set_errno(Errno(libc::EWOULDBLOCK));
+                Self::set_io_would_block();
                 CallbackResult::Failure.into()
             }
             _ => CallbackResult::Failure.into(),
         }
     }
 
+    /// Signal a "would block" to s2n's C IO layer by setting the CRT `errno` to
+    /// EWOULDBLOCK. `s2n_io.c` reads `errno` to distinguish a retriable blocked
+    /// read/write from a fatal IO error.
+    fn set_io_would_block() {
+        #[cfg(not(target_os = "windows"))]
+        {
+            // The `errno` crate writes the CRT errno, which is what s2n reads.
+            set_errno(Errno(libc::EWOULDBLOCK));
+        }
+
+        // On Windows the `errno` crate writes the Win32 last-error, not the CRT
+        // `errno` that s2n reads, so set the CRT errno directly. s2n and this
+        // code share one statically linked CRT, so `_set_errno` and `errno` hit
+        // the same thread-local variable.
+        #[cfg(target_os = "windows")]
+        {
+            extern "C" {
+                fn _set_errno(value: core::ffi::c_int) -> core::ffi::c_int;
+            }
+            // SAFETY: `_set_errno` only writes the thread-local CRT errno.
+            unsafe {
+                let _ = _set_errno(libc::EWOULDBLOCK);
+            }
+        }
+    }
+
     unsafe extern "C" fn recv_io_cb(ctx: *mut c_void, buf: *mut u8, len: u32) -> c_int {
         Self::poll_io(ctx, |stream, async_context| {
             let len: usize = len.try_into().unwrap();
-            let mut dest = ReadBuf::new(std::slice::from_raw_parts_mut(buf, len));
+            // SAFETY: s2n invokes this callback only after reserving `len > 0`
+            // contiguous bytes in one input-stuffer allocation. The callback has
+            // exclusive access to that non-null, writable range for this call, and
+            // MaybeUninit<u8> permits the bytes to have any initialization state.
+            let buf = unsafe { std::slice::from_raw_parts_mut(buf.cast::<MaybeUninit<u8>>(), len) };
+            let mut dest = ReadBuf::uninit(buf);
             stream
                 .poll_read(async_context, &mut dest)
                 .map_ok(|_| dest.filled().len())
@@ -443,5 +527,113 @@ where
 
     fn poll(mut self: Pin<&mut Self>, ctx: &mut Context<'_>) -> Poll<Self::Output> {
         Pin::new(&mut *self.as_mut().stream).poll_blinding(ctx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use s2n_tls::security::DEFAULT_TLS13;
+    use std::{
+        panic::{catch_unwind, AssertUnwindSafe},
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        },
+        task::Waker,
+    };
+    use tokio::io::DuplexStream;
+
+    static CERT_PEM: &[u8] =
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../certs/cert.pem"));
+    static KEY_PEM: &[u8] =
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../certs/key.pem"));
+
+    struct CountingStream {
+        inner: DuplexStream,
+        reads: Arc<AtomicUsize>,
+    }
+
+    impl AsyncRead for CountingStream {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            ctx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            let this = self.get_mut();
+            this.reads.fetch_add(1, Ordering::Relaxed);
+            Pin::new(&mut this.inner).poll_read(ctx, buf)
+        }
+    }
+
+    impl AsyncWrite for CountingStream {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            ctx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Pin::new(&mut self.get_mut().inner).poll_write(ctx, buf)
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, ctx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.get_mut().inner).poll_flush(ctx)
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, ctx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.get_mut().inner).poll_shutdown(ctx)
+        }
+    }
+
+    #[tokio::test]
+    async fn panic_in_with_io_clears_io_callbacks() -> Result<(), Box<dyn std::error::Error>> {
+        let reads = Arc::new(AtomicUsize::new(0));
+
+        let mut server_config = Config::builder();
+        server_config.set_security_policy(&DEFAULT_TLS13)?;
+        server_config.load_pem(CERT_PEM, KEY_PEM)?;
+        let acceptor = TlsAcceptor::new(server_config.build()?);
+
+        let mut client_config = Config::builder();
+        client_config.set_security_policy(&DEFAULT_TLS13)?;
+        client_config.trust_pem(CERT_PEM)?;
+        let connector = TlsConnector::new(client_config.build()?);
+
+        let (server_transport, client_transport) = tokio::io::duplex(1024);
+        let server_transport = CountingStream {
+            inner: server_transport,
+            reads: reads.clone(),
+        };
+
+        let (client, server) = tokio::join!(
+            connector.connect("localhost", client_transport),
+            acceptor.accept(server_transport)
+        );
+        let _client = client?;
+        let mut server = server?;
+
+        assert!(reads.load(Ordering::Relaxed) > 0);
+
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            let mut ctx = Context::from_waker(Waker::noop());
+            server.with_io(&mut ctx, |_| -> Poll<Result<(), Error>> {
+                panic!("panic from inside with_io")
+            })
+        }));
+        assert!(panicked.is_err(), "expected the action to panic");
+
+        let reads_before = reads.load(Ordering::Relaxed);
+        let mut buf = [0; 64];
+        let result = server.as_mut().poll_recv(&mut buf);
+        assert!(
+            matches!(result, Poll::Ready(Err(_))),
+            "expected recv to fail with no IO callback registered, got {result:?}"
+        );
+        assert_eq!(
+            reads.load(Ordering::Relaxed),
+            reads_before,
+            "a stale IO callback polled the stream after a panic in with_io"
+        );
+
+        Ok(())
     }
 }

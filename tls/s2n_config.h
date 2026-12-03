@@ -110,7 +110,7 @@ struct s2n_config {
 
     unsigned ticket_forward_secrecy : 1;
 
-    struct s2n_dh_params *dhparams;
+    struct s2n_dh_params dhparams;
     /* Needed until we can deprecate s2n_config_add_cert_chain_and_key. This is
      * used to release memory allocated only in the deprecated API that the application 
      * does not have a reference to. */
@@ -183,6 +183,10 @@ struct s2n_config {
 
     uint8_t mfl_code;
 
+    /* Maximum outgoing fragment length applied to connections using this config.
+     * Set via s2n_config_set_max_fragment_length. */
+    uint16_t max_fragment_length;
+
     uint8_t initial_tickets_to_send;
 
     struct s2n_x509_trust_store trust_store;
@@ -216,6 +220,7 @@ struct s2n_config {
 
     void *subscriber;
     s2n_event_on_handshake_cb on_handshake_event;
+    s2n_event_on_timing_checkpoint_cb on_timing_checkpoint_cb;
 
     /* The user defined context associated with config */
     void *context;

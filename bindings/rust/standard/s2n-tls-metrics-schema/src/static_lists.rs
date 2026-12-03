@@ -8,36 +8,16 @@
 use std::{fmt::Display, str::FromStr};
 
 use s2n_codec::zerocopy::U16;
+use serde::{Deserialize, Serialize};
 use serde_with::{DeserializeAs, SerializeAs, serde_as};
 use zerocopy::{FromBytes, Immutable, Unaligned};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TlsParam {
-    /// E.g. TLS 1.2
-    Version,
-    /// E.g. TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
-    Cipher,
-    /// E.g. SecP256r1MLKEM768
-    Group,
-    /// E.g. ecdsa_secp384r1_sha384
-    SignatureScheme,
-}
 
 pub const GROUP_COUNT: usize = GROUPS_AVAILABLE_IN_S2N.len();
 pub const CIPHER_COUNT: usize = CIPHERS_AVAILABLE_IN_S2N.len();
 pub const SIGNATURE_COUNT: usize = SIGNATURE_SCHEMES_AVAILABLE_IN_S2N.len();
 pub const PROTOCOL_COUNT: usize = VERSIONS_AVAILABLE_IN_S2N.len();
-
-impl Display for TlsParam {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            TlsParam::Version => write!(f, "version"),
-            TlsParam::Cipher => write!(f, "cipher"),
-            TlsParam::Group => write!(f, "group"),
-            TlsParam::SignatureScheme => write!(f, "signature_scheme"),
-        }
-    }
-}
+pub const CERT_KEY_COUNT: usize = CERT_KEYS.len();
+pub const CERT_SIG_COUNT: usize = CERT_SIGS.len();
 
 /// `serde_as` helper: encode `zerocopy::U16` as a native-endian `u16`.
 /// Shared by `Version`, `Group`, and `Signature`, whose wire form is the
@@ -89,17 +69,6 @@ impl FiniteCounter<CIPHER_COUNT> for Cipher {
     };
 }
 
-impl FromStr for Cipher {
-    type Err = ();
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        CIPHERS_AVAILABLE_IN_S2N
-            .iter()
-            .find(|info| info.iana_description == s)
-            .map(|info| info.cipher)
-            .ok_or(())
-    }
-}
-
 impl FiniteCounter<PROTOCOL_COUNT> for Version {
     const ELEMENTS: [Version; PROTOCOL_COUNT] = {
         let mut out = [Version(U16::new(0)); PROTOCOL_COUNT];
@@ -135,17 +104,6 @@ impl FiniteCounter<GROUP_COUNT> for Group {
     };
 }
 
-impl FromStr for Group {
-    type Err = ();
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        GROUPS_AVAILABLE_IN_S2N
-            .iter()
-            .find(|info| info.iana_description == s)
-            .map(|info| info.group)
-            .ok_or(())
-    }
-}
-
 impl FiniteCounter<SIGNATURE_COUNT> for Signature {
     const ELEMENTS: [Signature; SIGNATURE_COUNT] = {
         let mut out = [Signature(U16::new(0)); SIGNATURE_COUNT];
@@ -156,17 +114,6 @@ impl FiniteCounter<SIGNATURE_COUNT> for Signature {
         }
         out
     };
-}
-
-impl FromStr for Signature {
-    type Err = ();
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        SIGNATURE_SCHEMES_AVAILABLE_IN_S2N
-            .iter()
-            .find(|info| info.description == s)
-            .map(|info| info.signature)
-            .ok_or(())
-    }
 }
 
 impl FiniteCounter<DEFINED_ALERTS_COUNT> for Alert {
@@ -266,6 +213,13 @@ impl Cipher {
             .find(|info| info.openssl_name == name)
             .map(|info| info.cipher)
     }
+
+    pub fn from_iana_description(description: &str) -> Option<Self> {
+        CIPHERS_AVAILABLE_IN_S2N
+            .iter()
+            .find(|info| info.iana_description == description)
+            .map(|info| info.cipher)
+    }
 }
 
 impl Display for Cipher {
@@ -318,11 +272,52 @@ impl Signature {
     pub const mldsa65: Self = Signature(U16::new(0x0905));
     pub const mldsa87: Self = Signature(U16::new(0x0906));
 
+    pub const ecdsa_sha1: Self = Signature(U16::new(0x0203));
+    pub const legacy_ecdsa_sha224: Self = Signature(U16::new(0x0303));
+    pub const legacy_rsa_sha224: Self = Signature(U16::new(0x0301));
+    pub const rsa_pkcs1_sha1: Self = Signature(U16::new(0x0201));
+    pub const rsa_pkcs1_sha256: Self = Signature(U16::new(0x0401));
+    pub const rsa_pkcs1_sha384: Self = Signature(U16::new(0x0501));
+    pub const rsa_pkcs1_sha512: Self = Signature(U16::new(0x0601));
+
+    /// This is the list of signature algorithms that
+    /// - s2n-tls recognizes/generally supports
+    /// - do not support TLS 1.3
+    pub const SIG_ALGS_TLS13_UNSUPPORTED: &[Signature] = &[
+        // SHA1 ecdsa schemes are not supported for TLS 1.3
+        Self::ecdsa_sha1,
+        Self::legacy_ecdsa_sha224,
+        // rsa pkcs1 is not supported for TLS 1.3
+        Self::rsa_pkcs1_sha1,
+        Self::legacy_rsa_sha224,
+        Self::rsa_pkcs1_sha256,
+        Self::rsa_pkcs1_sha384,
+        Self::rsa_pkcs1_sha512,
+    ];
+
     pub fn known_description(&self) -> Option<&'static str> {
         SIGNATURE_SCHEMES_AVAILABLE_IN_S2N
             .iter()
             .find(|info| info.signature == *self)
             .map(|info| info.description)
+    }
+
+    /// Look up a [`Signature`] from the name returned by
+    /// [`Connection::signature_scheme()`].
+    pub fn from_s2n_description(s2n_description: &str) -> Option<Self> {
+        // Map version-specific ECDSA names back to the base description used in
+        // the static list. Checked in `all_emittable_signature_names_resolve`
+        let normalized = match s2n_description {
+            "ecdsa_secp256r1_sha256" | "legacy_ecdsa_sha256" => "ecdsa_sha256",
+            "ecdsa_secp384r1_sha384" | "legacy_ecdsa_sha384" => "ecdsa_sha384",
+            "ecdsa_secp521r1_sha512" | "legacy_ecdsa_sha512" => "ecdsa_sha512",
+            other => other,
+        };
+
+        SIGNATURE_SCHEMES_AVAILABLE_IN_S2N
+            .iter()
+            .find(|info| info.description == normalized)
+            .map(|info| info.signature)
     }
 }
 
@@ -370,6 +365,19 @@ impl Group {
             .iter()
             .find(|info| info.group == *self)
             .map(|info| info.iana_description)
+    }
+
+    pub fn available_in_s2n(&self) -> bool {
+        GROUPS_AVAILABLE_IN_S2N
+            .iter()
+            .any(|info| info.group == *self)
+    }
+
+    pub fn from_iana_description(iana_description: &str) -> Option<Self> {
+        GROUPS_AVAILABLE_IN_S2N
+            .iter()
+            .find(|info| info.iana_description == iana_description)
+            .map(|info| info.group)
     }
 }
 
@@ -573,6 +581,160 @@ pub const SIGNATURE_SCHEMES_AVAILABLE_IN_S2N: [SignatureSchemeInformation; 20] =
     SignatureSchemeInformation::new("rsa_pss_rsae_sha512", 2054),
 ];
 
+/// KeyType can be decoded from an AlgorithmIdentifier element of an X509 certificate
+#[derive(Debug, Clone, PartialEq, Eq, Copy, Serialize, Deserialize)]
+pub enum CertKeyType {
+    Rsa1024,
+    Rsa2048,
+    Rsa3072,
+    Rsa4096,
+    RsaPss2048,
+    RsaPss3072,
+    RsaPss4096,
+    Secp256r1,
+    Secp384r1,
+    Secp521r1,
+    MlDsa44,
+    MlDsa65,
+    MlDsa87,
+    Unknown,
+}
+
+impl Display for CertKeyType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+pub const CERT_KEYS: [CertKeyType; 14] = [
+    CertKeyType::Rsa1024,
+    CertKeyType::Rsa2048,
+    CertKeyType::Rsa3072,
+    CertKeyType::Rsa4096,
+    CertKeyType::RsaPss2048,
+    CertKeyType::RsaPss3072,
+    CertKeyType::RsaPss4096,
+    CertKeyType::Secp256r1,
+    CertKeyType::Secp384r1,
+    CertKeyType::Secp521r1,
+    CertKeyType::MlDsa44,
+    CertKeyType::MlDsa65,
+    CertKeyType::MlDsa87,
+    CertKeyType::Unknown,
+];
+
+impl FiniteCounter<CERT_KEY_COUNT> for CertKeyType {
+    const ELEMENTS: [CertKeyType; CERT_KEY_COUNT] = CERT_KEYS;
+}
+
+/// An issue client is a client with non-ideal configuration that should be remediated
+///
+/// They generally are either
+/// - relying on a behavior that will break in certain server configurations
+/// - relying on a behavior that we would like to deprecate
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum ClientIssue {
+    /// A client which supports TLS 1.3, but doesn't support any s2n-tls supported
+    /// groups
+    ///
+    /// s2n-tls does not support FFDHE groups for TLS 1.3. A client that only has
+    /// ffdhe supported groups will successfully connect to a TLS 1.2 server, but
+    /// will be broken when that server starts supporting TLS 1.3
+    Tls13WithoutS2NSupportedGroups,
+    /// A client which supports TLS 1.3, but doesn't support the required signatures.
+    ///
+    /// We have observed clients in the wild that advertise TLS 1.3 support, but
+    /// which only include rsa_pkcsv15 signatures
+    Tls13WithoutModernSigAlgs,
+    /// A client which supports TLS 1.3, but didn't include the supported groups
+    /// extension.
+    ///
+    /// These clients were previously observed in the wild. We would like to avoid
+    /// supporting this behavior.
+    Tls13WithoutSupportedGroup,
+    /// s2n-tls will make a "best-effort" to send a certificate, even if there are
+    /// no signature algorithms in common.
+    ///
+    /// https://github.com/aws/s2n-tls/blob/efe8bd425153f8512cd70fd752872223eb545135/bindings/rust/standard/integration/src/handshake_failure_errors.rs#L106-L108
+    /// A stricter behavior would generally be easier to reason about, and clients
+    /// should not be lying about their supported signatures.
+    LiedAboutSupportedSignatures,
+}
+
+impl ClientIssue {
+    pub const COUNT: usize = Self::MEMBERS.len();
+    pub const MEMBERS: [ClientIssue; 4] = [
+        ClientIssue::Tls13WithoutS2NSupportedGroups,
+        ClientIssue::Tls13WithoutModernSigAlgs,
+        ClientIssue::Tls13WithoutSupportedGroup,
+        ClientIssue::LiedAboutSupportedSignatures,
+    ];
+}
+
+impl Display for ClientIssue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Tls13WithoutS2NSupportedGroups => {
+                f.write_str("tls13_without_s2n_supported_groups")
+            }
+            Self::Tls13WithoutModernSigAlgs => f.write_str("tls13_without_modern_sig_algs"),
+            Self::Tls13WithoutSupportedGroup => f.write_str("tls13_without_supported_group"),
+            Self::LiedAboutSupportedSignatures => f.write_str("lied_about_supported_signatures"),
+        }
+    }
+}
+
+impl FiniteCounter<{ ClientIssue::COUNT }> for ClientIssue {
+    const ELEMENTS: [Self; ClientIssue::COUNT] = ClientIssue::MEMBERS;
+}
+
+// Unfortunately, CertSignatures are _not_ the same as TLS SignatureSchemes.
+// TLS SignatureSchemes also encode information about the issuing public key (e.g. secp384, RSAE)
+// but that is not present at the actual certificate signature level.
+#[derive(Debug, Clone, PartialEq, Eq, Copy, Serialize, Deserialize)]
+pub enum CertSignatureAlgorithm {
+    RsaPkcsSha1,
+    RsaPkcsSha256,
+    RsaPkcsSha384,
+    RsaPkcsSha512,
+    /// NOTE: RSA-PSS encodes the hash algorithm in the AlgorithmIdentifier
+    /// parameters (RSASSA-PSS-params), not in the OID itself. We currently
+    /// only parse the OID, so the hash (e.g. SHA256) is not reported.
+    RsaPss,
+    EcdsaSha256,
+    EcdsaSha384,
+    EcdsaSha512,
+    MlDsa44,
+    MlDsa65,
+    MlDsa87,
+    Unknown,
+}
+
+impl Display for CertSignatureAlgorithm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+pub const CERT_SIGS: [CertSignatureAlgorithm; 12] = [
+    CertSignatureAlgorithm::RsaPkcsSha1,
+    CertSignatureAlgorithm::RsaPkcsSha256,
+    CertSignatureAlgorithm::RsaPkcsSha384,
+    CertSignatureAlgorithm::RsaPkcsSha512,
+    CertSignatureAlgorithm::RsaPss,
+    CertSignatureAlgorithm::EcdsaSha256,
+    CertSignatureAlgorithm::EcdsaSha384,
+    CertSignatureAlgorithm::EcdsaSha512,
+    CertSignatureAlgorithm::MlDsa44,
+    CertSignatureAlgorithm::MlDsa65,
+    CertSignatureAlgorithm::MlDsa87,
+    CertSignatureAlgorithm::Unknown,
+];
+
+impl FiniteCounter<CERT_SIG_COUNT> for CertSignatureAlgorithm {
+    const ELEMENTS: [CertSignatureAlgorithm; CERT_SIG_COUNT] = CERT_SIGS;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -658,5 +820,45 @@ mod tests {
         for (constant, expected_name) in cases {
             assert_eq!(constant.known_description().unwrap(), *expected_name);
         }
+    }
+
+    #[test]
+    fn from_s2n_description_normalizes_ecdsa_names() {
+        // The base names returned for schemes without a signature curve resolve
+        // directly.
+        assert_eq!(
+            Signature::from_s2n_description("rsa_pss_rsae_sha256"),
+            Some(Signature::rsa_pss_rsae_sha256)
+        );
+
+        // ECDSA schemes share an IANA value across TLS versions, so
+        // `Connection::signature_scheme()` returns version-specific names that
+        // are not present verbatim in the static list. Both the TLS 1.3
+        // (`tls13_name`) and TLS 1.2 (`legacy_name`) forms must resolve to the
+        // base ECDSA signature.
+        for name in ["ecdsa_secp256r1_sha256", "legacy_ecdsa_sha256"] {
+            assert_eq!(
+                Signature::from_s2n_description(name),
+                Some(Signature::ecdsa_secp256r1_sha256),
+                "failed to resolve {name}"
+            );
+        }
+        for name in ["ecdsa_secp384r1_sha384", "legacy_ecdsa_sha384"] {
+            assert_eq!(
+                Signature::from_s2n_description(name),
+                Some(Signature::ecdsa_secp384r1_sha384),
+                "failed to resolve {name}"
+            );
+        }
+        for name in ["ecdsa_secp521r1_sha512", "legacy_ecdsa_sha512"] {
+            assert_eq!(
+                Signature::from_s2n_description(name),
+                Some(Signature::ecdsa_secp521r1_sha512),
+                "failed to resolve {name}"
+            );
+        }
+
+        // Unknown names still return None.
+        assert_eq!(Signature::from_s2n_description("not_a_scheme"), None);
     }
 }

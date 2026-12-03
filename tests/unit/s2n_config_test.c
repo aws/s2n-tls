@@ -32,6 +32,7 @@
 #include "tls/s2n_security_policies.h"
 #include "tls/s2n_tls.h"
 #include "tls/s2n_tls13.h"
+#include "tls/s2n_x509_validator.h"
 #include "unstable/npn.h"
 #include "utils/s2n_map.h"
 #include "utils/s2n_mem.h"
@@ -67,9 +68,16 @@ static int s2n_test_async_pkey_fn(struct s2n_connection *conn, struct s2n_async_
     return S2N_SUCCESS;
 }
 
-/* A malloc callback that always fails. Used by the regression test
- * to force s2n_map_add to fail during cert map construction.
- */
+static uint8_t s2n_test_reject_verify_host_fn(const char *host_name, size_t host_name_len, void *data)
+{
+    return 0;
+}
+
+static uint8_t s2n_test_accept_verify_host_fn(const char *host_name, size_t host_name_len, void *data)
+{
+    return 1;
+}
+
 static int s2n_test_failing_malloc_cb(void **ptr, uint32_t requested, uint32_t *allocated)
 {
     *ptr = NULL;
@@ -453,62 +461,6 @@ int main(int argc, char **argv)
             /* Now add an application-owned chain */
             EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config, chain));
             EXPECT_SUCCESS(s2n_config_free_cert_chain_and_key(config));
-        };
-    };
-
-    /* Test: a failed second call to s2n_config_add_cert_chain_and_key does not
-     * leave dangling pointers in the domain_name_to_cert_map.
-     */
-    {
-        /* The second call is rejected before any state is mutated */
-        {
-            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
-            EXPECT_NOT_NULL(config);
-
-            /* First call succeeds and populates the map */
-            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key(config, cert, key));
-            EXPECT_EQUAL(config->cert_ownership, S2N_LIB_OWNED);
-
-            uint32_t map_size_after_first = 0;
-            EXPECT_OK(s2n_map_size(config->domain_name_to_cert_map, &map_size_after_first));
-
-            /* Second call with the same cert type fails at the ownership guard */
-            EXPECT_FAILURE_WITH_ERRNO(s2n_config_add_cert_chain_and_key(config, cert, key),
-                    S2N_ERR_CERT_OWNERSHIP);
-
-            /* The map must be unchanged — no new entries were inserted */
-            uint32_t map_size_after_second = 0;
-            EXPECT_OK(s2n_map_size(config->domain_name_to_cert_map, &map_size_after_second));
-            EXPECT_EQUAL(map_size_after_first, map_size_after_second);
-
-            /* The original default cert is still valid and reachable */
-            EXPECT_NOT_NULL(s2n_config_get_single_default_cert(config));
-        };
-
-        /* s2n_config_add_cert_chain_and_key still allows adding two certs of the
-         * same type. The map entry is updated in-place (no new entries).
-         */
-        {
-            DEFER_CLEANUP(struct s2n_cert_chain_and_key *chain_a = NULL, s2n_cert_chain_and_key_ptr_free);
-            EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&chain_a,
-                    S2N_DEFAULT_TEST_CERT_CHAIN, S2N_DEFAULT_TEST_PRIVATE_KEY));
-            DEFER_CLEANUP(struct s2n_cert_chain_and_key *chain_b = NULL, s2n_cert_chain_and_key_ptr_free);
-            EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&chain_b,
-                    S2N_DEFAULT_TEST_CERT_CHAIN, S2N_DEFAULT_TEST_PRIVATE_KEY));
-
-            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
-            EXPECT_NOT_NULL(config);
-
-            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config, chain_a));
-
-            uint32_t map_size_after_first = 0;
-            EXPECT_OK(s2n_map_size(config->domain_name_to_cert_map, &map_size_after_first));
-
-            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config, chain_b));
-
-            uint32_t map_size_after_second = 0;
-            EXPECT_OK(s2n_map_size(config->domain_name_to_cert_map, &map_size_after_second));
-            EXPECT_EQUAL(map_size_after_first, map_size_after_second);
         };
     };
 
@@ -1363,6 +1315,230 @@ int main(int argc, char **argv)
         EXPECT_FAILURE_WITH_ERRNO(s2n_config_set_subscriber(NULL, (s2n_event_on_handshake_cb) &fake_callback), S2N_ERR_NULL);
     };
 
+    /* Test: s2n_connection_set_config preserves the old validator on failure
+     *
+     * Regression test: s2n_connection_set_config wipes the connection's
+     * x509_validator before initializing a new one from the incoming config.
+     * If the new validator's initialization fails (e.g. set_max_chain_depth
+     * with an invalid depth), the connection was left with a wiped validator
+     * while conn->config still referenced the old config. The fix stages
+     * the new validator into a local and only swaps on full success.
+     */
+    {
+        DEFER_CLEANUP(struct s2n_config *config_old = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config_old);
+
+        DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER),
+                s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(conn);
+        EXPECT_SUCCESS(s2n_connection_set_config(conn, config_old));
+        EXPECT_EQUAL(conn->config, config_old);
+
+        /* The validator should be in the INIT state after a successful set_config. */
+        EXPECT_EQUAL(conn->x509_validator.state, INIT);
+
+        /* Create a second config that will cause set_config to fail during
+         * validator initialization. Setting max_verify_cert_chain_depth to 0
+         * (invalid) with the flag enabled triggers the failure inside
+         * s2n_x509_validator_set_max_chain_depth.
+         */
+        DEFER_CLEANUP(struct s2n_config *config_bad = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config_bad);
+        config_bad->max_verify_cert_chain_depth = 0;
+        config_bad->max_verify_cert_chain_depth_set = 1;
+
+        /* set_config should fail because of the invalid chain depth. */
+        EXPECT_FAILURE_WITH_ERRNO(s2n_connection_set_config(conn, config_bad),
+                S2N_ERR_INVALID_ARGUMENT);
+
+        /* The connection must still reference the old config. */
+        EXPECT_EQUAL(conn->config, config_old);
+
+        /* The validator must still be functional (INIT state, not UNINIT).
+         * Before the fix, the validator was wiped to UNINIT before the
+         * failed init attempt, leaving the connection in an inconsistent
+         * state.
+         */
+        EXPECT_EQUAL(conn->x509_validator.state, INIT);
+    };
+
+    /* Test: a set_config that fails AFTER validator init leaves the connection
+     * completely unchanged (no silent trust-store switch). */
+    {
+        DEFER_CLEANUP(struct s2n_config *config_old = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config_old);
+
+        DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(conn);
+        EXPECT_SUCCESS(s2n_connection_set_config(conn, config_old));
+        EXPECT_EQUAL(conn->config, config_old);
+        EXPECT_EQUAL(conn->x509_validator.state, INIT);
+        struct s2n_x509_trust_store *old_trust_store = conn->x509_validator.trust_store;
+
+        /* A cert with no private key and no async pkey callback makes set_config
+         * fail at the S2N_ERR_NO_PRIVATE_KEY check, which runs after validator init.
+         */
+        DEFER_CLEANUP(struct s2n_cert_chain_and_key *cert_only_chain = NULL,
+                s2n_cert_chain_and_key_ptr_free);
+        EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&cert_only_chain,
+                S2N_DEFAULT_TEST_CERT_CHAIN, S2N_DEFAULT_TEST_PRIVATE_KEY));
+        EXPECT_SUCCESS(s2n_pkey_free(cert_only_chain->private_key));
+        EXPECT_SUCCESS(s2n_pkey_zero_init(cert_only_chain->private_key));
+
+        DEFER_CLEANUP(struct s2n_config *config_bad = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config_bad);
+        EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config_bad, cert_only_chain));
+        EXPECT_TRUE(config_bad->no_signing_key);
+
+        EXPECT_FAILURE_WITH_ERRNO(s2n_connection_set_config(conn, config_bad),
+                S2N_ERR_NO_PRIVATE_KEY);
+
+        /* Still the old config, and still bound to the old trust store. Before
+         * the fix the validator was already swapped to config_bad's trust store.
+         */
+        EXPECT_EQUAL(conn->config, config_old);
+        EXPECT_EQUAL(conn->x509_validator.state, INIT);
+        EXPECT_EQUAL(conn->x509_validator.trust_store, old_trust_store);
+
+        /* config_bad (freed on scope exit) is no longer referenced by the
+         * validator, and a subsequent successful set_config still works.
+         */
+        EXPECT_SUCCESS(s2n_config_set_async_pkey_callback(config_bad, s2n_test_async_pkey_fn));
+        EXPECT_SUCCESS(s2n_connection_set_config(conn, config_bad));
+        EXPECT_EQUAL(conn->config, config_bad);
+        EXPECT_EQUAL(conn->x509_validator.state, INIT);
+    };
+
+    /* Test: a set_config that fails leaves the hostname verification callback
+     * unchanged.
+     *
+     * The callback and conn->config must agree: a connection that still uses
+     * the old config must still use the old config's callback. The callback is
+     * read from the config before several steps that can fail, so it is only
+     * committed to the connection once those have passed.
+     */
+    {
+        /* A cert with no private key and no async pkey callback makes set_config
+         * fail at the S2N_ERR_NO_PRIVATE_KEY check, which runs after the
+         * callback is read from the config.
+         */
+        DEFER_CLEANUP(struct s2n_cert_chain_and_key *cert_only_chain = NULL,
+                s2n_cert_chain_and_key_ptr_free);
+        EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&cert_only_chain,
+                S2N_DEFAULT_TEST_CERT_CHAIN, S2N_DEFAULT_TEST_PRIVATE_KEY));
+        EXPECT_SUCCESS(s2n_pkey_free(cert_only_chain->private_key));
+        EXPECT_SUCCESS(s2n_pkey_zero_init(cert_only_chain->private_key));
+
+        int old_data = 1;
+        int bad_data = 2;
+
+        /* The old config installs a callback, the rejected config does not. */
+        {
+            DEFER_CLEANUP(struct s2n_config *config_old = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config_old);
+            EXPECT_SUCCESS(s2n_config_set_verify_host_callback(config_old,
+                    s2n_test_reject_verify_host_fn, &old_data));
+
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config_old));
+            EXPECT_EQUAL(conn->verify_host_fn, s2n_test_reject_verify_host_fn);
+            EXPECT_EQUAL(conn->data_for_verify_host, &old_data);
+
+            DEFER_CLEANUP(struct s2n_config *config_bad = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config_bad);
+            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config_bad, cert_only_chain));
+            EXPECT_TRUE(config_bad->no_signing_key);
+            EXPECT_NULL(config_bad->verify_host_fn);
+
+            EXPECT_FAILURE_WITH_ERRNO(s2n_connection_set_config(conn, config_bad),
+                    S2N_ERR_NO_PRIVATE_KEY);
+
+            /* The application's callback is still installed. Falling back to
+             * s2n's default hostname matching here would silently drop it.
+             */
+            EXPECT_EQUAL(conn->config, config_old);
+            EXPECT_EQUAL(conn->verify_host_fn, s2n_test_reject_verify_host_fn);
+            EXPECT_EQUAL(conn->data_for_verify_host, &old_data);
+        };
+
+        /* The rejected config installs a callback. Its function and data must
+         * not be left on the connection: the application is free to free the
+         * config it could not install.
+         */
+        {
+            DEFER_CLEANUP(struct s2n_config *config_old = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config_old);
+
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config_old));
+            /* config_old has no callback, so the connection holds s2n_default_verify_host
+             * with conn as its data. That function is static, so capture it rather than name it.
+             */
+            s2n_verify_host_fn old_verify_host_fn = conn->verify_host_fn;
+            EXPECT_NOT_NULL(old_verify_host_fn);
+            EXPECT_EQUAL(conn->data_for_verify_host, conn);
+
+            DEFER_CLEANUP(struct s2n_config *config_bad = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config_bad);
+            EXPECT_SUCCESS(s2n_config_set_verify_host_callback(config_bad,
+                    s2n_test_reject_verify_host_fn, &bad_data));
+            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config_bad, cert_only_chain));
+            EXPECT_TRUE(config_bad->no_signing_key);
+
+            EXPECT_FAILURE_WITH_ERRNO(s2n_connection_set_config(conn, config_bad),
+                    S2N_ERR_NO_PRIVATE_KEY);
+
+            EXPECT_EQUAL(conn->config, config_old);
+            EXPECT_EQUAL(conn->verify_host_fn, old_verify_host_fn);
+            EXPECT_EQUAL(conn->data_for_verify_host, conn);
+            EXPECT_NOT_EQUAL(conn->verify_host_fn, s2n_test_reject_verify_host_fn);
+            EXPECT_NOT_EQUAL(conn->data_for_verify_host, &bad_data);
+
+            /* A subsequent successful set_config still installs the callback. */
+            EXPECT_SUCCESS(s2n_config_set_async_pkey_callback(config_bad, s2n_test_async_pkey_fn));
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config_bad));
+            EXPECT_EQUAL(conn->config, config_bad);
+            EXPECT_EQUAL(conn->verify_host_fn, s2n_test_reject_verify_host_fn);
+            EXPECT_EQUAL(conn->data_for_verify_host, &bad_data);
+        };
+
+        /* A connection-level callback still suppresses the config's, on both
+         * the failure and the success path.
+         */
+        {
+            DEFER_CLEANUP(struct s2n_config *config_old = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config_old);
+
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config_old));
+            EXPECT_SUCCESS(s2n_connection_set_verify_host_callback(conn,
+                    s2n_test_reject_verify_host_fn, &old_data));
+
+            DEFER_CLEANUP(struct s2n_config *config_bad = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config_bad);
+            EXPECT_SUCCESS(s2n_config_set_verify_host_callback(config_bad,
+                    s2n_test_accept_verify_host_fn, &bad_data));
+            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config_bad, cert_only_chain));
+
+            EXPECT_FAILURE_WITH_ERRNO(s2n_connection_set_config(conn, config_bad),
+                    S2N_ERR_NO_PRIVATE_KEY);
+            EXPECT_EQUAL(conn->verify_host_fn, s2n_test_reject_verify_host_fn);
+            EXPECT_EQUAL(conn->data_for_verify_host, &old_data);
+
+            EXPECT_SUCCESS(s2n_config_set_async_pkey_callback(config_bad, s2n_test_async_pkey_fn));
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config_bad));
+            EXPECT_EQUAL(conn->verify_host_fn, s2n_test_reject_verify_host_fn);
+            EXPECT_EQUAL(conn->data_for_verify_host, &old_data);
+        };
+    };
+
     /* Test: domain_name_to_cert_map remains usable after s2n_map_add fails
      *
      * Regression test: s2n_config_update_domain_name_to_cert_map
@@ -1434,6 +1610,237 @@ int main(int argc, char **argv)
                     &lookup_name, &lookup_value, &found));
             /* Lookup should succeed (not error) even though the key isn't found. */
         }
+    };
+
+    /* Regression test for https://github.com/aws/s2n-tls/issues/6082:
+     * a failed s2n_config_add_dhparams() must not leave config->dhparams
+     * in a state that crashed the subsequent s2n_config_free(). */
+    {
+        /* Valid PEM boundaries, garbage contents. From the issue report. */
+        const char *invalid_dhparams =
+                "-----BEGIN DH PARAMETERS-----\n"
+                "test\n"
+                "-----END DH PARAMETERS-----";
+
+        struct s2n_config *config = s2n_config_new();
+        EXPECT_NOT_NULL(config);
+        EXPECT_FAILURE(s2n_config_add_dhparams(config, invalid_dhparams));
+        EXPECT_NULL(config->dhparams.dh);
+        EXPECT_SUCCESS(s2n_config_free(config));
+    };
+
+    /* Test s2n_config_set_max_fragment_length */
+    {
+        /* Safety: a NULL config is rejected */
+        EXPECT_FAILURE_WITH_ERRNO(s2n_config_set_max_fragment_length(NULL, 1024),
+                S2N_ERR_NULL);
+
+        /* A new config does not have a fragment length override set */
+        {
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(),
+                    s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_EQUAL(config->max_fragment_length, 0);
+        };
+
+        /* A fragment length of 0 is rejected */
+        {
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(),
+                    s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_FAILURE_WITH_ERRNO(s2n_config_set_max_fragment_length(config, 0),
+                    S2N_ERR_FRAGMENT_LENGTH_TOO_SMALL);
+        };
+
+        /* A fragment length larger than the TLS maximum is rejected */
+        {
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(),
+                    s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_FAILURE_WITH_ERRNO(
+                    s2n_config_set_max_fragment_length(config, S2N_TLS_MAXIMUM_FRAGMENT_LENGTH + 1),
+                    S2N_ERR_FRAGMENT_LENGTH_TOO_LARGE);
+            EXPECT_EQUAL(config->max_fragment_length, 0);
+        };
+
+        /* The boundary values (1 and the TLS maximum) are accepted */
+        {
+            uint16_t boundary_values[] = { 1, S2N_TLS_MAXIMUM_FRAGMENT_LENGTH };
+            for (size_t i = 0; i < s2n_array_len(boundary_values); i++) {
+                DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(),
+                        s2n_config_ptr_free);
+                EXPECT_NOT_NULL(config);
+                EXPECT_SUCCESS(s2n_config_set_max_fragment_length(config, boundary_values[i]));
+                EXPECT_EQUAL(config->max_fragment_length, boundary_values[i]);
+            }
+        };
+
+        /* A valid fragment length is stored on the config */
+        {
+            const uint16_t test_fragment_length = 1024;
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(),
+                    s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_SUCCESS(s2n_config_set_max_fragment_length(config, test_fragment_length));
+            EXPECT_EQUAL(config->max_fragment_length, test_fragment_length);
+        };
+
+        /* A config without the override uses the default fragment length on a connection */
+        {
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(),
+                    s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+            EXPECT_EQUAL(conn->max_outgoing_fragment_length, S2N_DEFAULT_FRAGMENT_LENGTH);
+        };
+
+        /* The config fragment length is applied to a connection via s2n_connection_set_config */
+        {
+            const uint16_t test_fragment_length = 1024;
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(),
+                    s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_SUCCESS(s2n_config_set_max_fragment_length(config, test_fragment_length));
+
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+            EXPECT_EQUAL(conn->max_outgoing_fragment_length, test_fragment_length);
+        };
+
+        /* A negotiated maximum fragment length overrides a larger config preference.
+         * This mirrors the behavior of s2n_connection_prefer_throughput. */
+        {
+            const uint16_t large_fragment_length = S2N_TLS_MAXIMUM_FRAGMENT_LENGTH;
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(),
+                    s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_SUCCESS(s2n_config_set_max_fragment_length(config, large_fragment_length));
+
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+
+            /* Simulate having negotiated a smaller max fragment length with the peer. */
+            conn->negotiated_mfl_code = S2N_TLS_MAX_FRAG_LEN_512;
+
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+            EXPECT_EQUAL(conn->max_outgoing_fragment_length,
+                    mfl_code_to_length[S2N_TLS_MAX_FRAG_LEN_512]);
+        };
+
+        /* Negotiated mfl code overrides s2n_config_set_max_fragment_length value */
+        {
+            DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(client_config);
+
+            DEFER_CLEANUP(struct s2n_config *server_config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(server_config);
+
+            /* Set up both client and server to have a non-default maximum fragment length */
+            EXPECT_SUCCESS(s2n_config_set_max_fragment_length(client_config, S2N_TLS_MAXIMUM_FRAGMENT_LENGTH));
+            EXPECT_SUCCESS(s2n_config_set_max_fragment_length(server_config, S2N_TLS_MAXIMUM_FRAGMENT_LENGTH));
+
+            /* Additionally set up client and server to negotiate an mfl code. This setup doesn't really make
+             * sense and is probably user error, but we'll test it anyways. */
+            EXPECT_SUCCESS(s2n_config_send_max_fragment_length(client_config, S2N_TLS_MAX_FRAG_LEN_512));
+            EXPECT_SUCCESS(s2n_config_accept_max_fragment_length(server_config));
+
+            DEFER_CLEANUP(struct s2n_cert_chain_and_key *chain_and_key = NULL,
+                    s2n_cert_chain_and_key_ptr_free);
+            EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&chain_and_key,
+                    S2N_DEFAULT_TEST_CERT_CHAIN, S2N_DEFAULT_TEST_PRIVATE_KEY));
+            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(server_config, chain_and_key));
+            EXPECT_SUCCESS(s2n_config_disable_x509_verification(client_config));
+
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+
+            DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server_conn);
+
+            EXPECT_SUCCESS(s2n_connection_set_config(server_conn, server_config));
+            EXPECT_SUCCESS(s2n_connection_set_config(client_conn, client_config));
+
+            DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+            EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+            EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, server_conn, &io_pair));
+
+            EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server_conn, client_conn));
+
+            /* Resulting length is from the negotiation, not the s2n_config_set_max_fragment_length setting */
+            EXPECT_EQUAL(server_conn->negotiated_mfl_code, S2N_TLS_MAX_FRAG_LEN_512);
+            EXPECT_EQUAL(server_conn->max_outgoing_fragment_length, mfl_code_to_length[S2N_TLS_MAX_FRAG_LEN_512]);
+
+            EXPECT_EQUAL(client_conn->negotiated_mfl_code, S2N_TLS_MAX_FRAG_LEN_512);
+            EXPECT_EQUAL(client_conn->max_outgoing_fragment_length, mfl_code_to_length[S2N_TLS_MAX_FRAG_LEN_512]);
+        };
+
+        /* s2n_config_set_max_fragment_length controls encrypted record size */
+        if (s2n_is_tls13_fully_supported()) {
+            EXPECT_SUCCESS(s2n_enable_tls13_in_test());
+
+            DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(client_config);
+
+            DEFER_CLEANUP(struct s2n_config *server_config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(server_config);
+
+            uint16_t desired_fragment_size = 8000;
+
+            /* Set up both client and server to have a non-default maximum fragment length */
+            EXPECT_SUCCESS(s2n_config_set_max_fragment_length(server_config, desired_fragment_size));
+
+            DEFER_CLEANUP(struct s2n_cert_chain_and_key *chain_and_key = NULL,
+                    s2n_cert_chain_and_key_ptr_free);
+            EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&chain_and_key,
+                    S2N_DEFAULT_TEST_CERT_CHAIN, S2N_DEFAULT_TEST_PRIVATE_KEY));
+            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(server_config, chain_and_key));
+            EXPECT_SUCCESS(s2n_config_disable_x509_verification(client_config));
+
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+
+            DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server_conn);
+
+            EXPECT_SUCCESS(s2n_connection_set_config(server_conn, server_config));
+            EXPECT_SUCCESS(s2n_connection_set_config(client_conn, client_config));
+
+            DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+            EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+            EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, server_conn, &io_pair));
+
+            EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server_conn, client_conn));
+            EXPECT_EQUAL(server_conn->actual_protocol_version, S2N_TLS13);
+
+            /* Set up a buffer that is 3x the size of the fragment length */
+            uint8_t buffer[24000] = "test data";
+            s2n_blocked_status blocked = S2N_NOT_BLOCKED;
+            uint16_t bytes_written = s2n_send(server_conn, buffer, sizeof(buffer), &blocked);
+            EXPECT_EQUAL(bytes_written, sizeof(buffer));
+
+            struct s2n_stuffer *client_in = &io_pair.client_in;
+
+            while (s2n_stuffer_data_available(client_in) != 0) {
+                /* Skip over content type and version bytes in the record header */
+                EXPECT_SUCCESS(s2n_stuffer_skip_read(client_in, 3));
+                uint16_t record_length = 0;
+                EXPECT_SUCCESS(s2n_stuffer_read_uint16(client_in, &record_length));
+
+                /* record_overhead is 16 + 1, since 16 is the size of an aead gcm tag, and 1 is the size of the
+                * content byte appended to the end of the fragment. */
+                uint16_t encrypted_record_overhead = 17;
+
+                EXPECT_EQUAL(record_length, desired_fragment_size + encrypted_record_overhead);
+                EXPECT_SUCCESS(s2n_stuffer_skip_read(client_in, record_length));
+            }
+        };
     };
 
     END_TEST();

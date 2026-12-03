@@ -37,6 +37,7 @@ use std::{
 
 mod builder;
 pub use builder::*;
+pub mod split;
 
 /// return a &str scoped to the lifetime of the surrounding function
 ///
@@ -132,12 +133,12 @@ impl Connection {
         }
 
         let mut connection = Self { connection };
-        connection.init_context(mode);
+        connection.init_context();
         connection
     }
 
-    fn init_context(&mut self, mode: Mode) {
-        let context = Box::new(Context::new(mode));
+    fn init_context(&mut self) {
+        let context = Box::new(Context::new());
         let context = Box::into_raw(context) as *mut c_void;
         // allocate a new context object
         unsafe {
@@ -183,8 +184,12 @@ impl Connection {
         Self { connection }
     }
 
-    pub(crate) fn mode(&self) -> Mode {
-        self.context().mode
+    /// Returns the mode (client or server) of this connection.
+    ///
+    /// Corresponds to [`s2n_connection_get_mode`].
+    pub fn mode(&self) -> Mode {
+        let mode = unsafe { s2n_connection_get_mode(self.connection.as_ptr()) };
+        mode.try_into().unwrap()
     }
 
     /// can be used to configure s2n to either use built-in blinding (set blinding
@@ -259,9 +264,16 @@ impl Connection {
     /// Corresponds to [`s2n_connection_set_config`].
     pub fn set_config(&mut self, mut config: Config) -> Result<&mut Self, Error> {
         unsafe {
-            // attempt to drop the currently set config
-            self.drop_config()?;
+            // Retrieve the previous config before attempting to set the new one.
+            // We must NOT drop it until we know the new config was successfully installed,
+            // because s2n_connection_set_config has failure paths that return early
+            // without assigning conn->config. Dropping first would leave a dangling pointer.
+            let mut prev_config_ptr = core::ptr::null_mut();
+            let _ = s2n_connection_get_config(self.connection.as_ptr(), &mut prev_config_ptr)
+                .into_result();
 
+            // Attempt to install the new config. If this fails, conn->config is unchanged
+            // and still points to the previous (valid, non-freed) config.
             s2n_connection_set_config(self.connection.as_ptr(), config.as_mut_ptr())
                 .into_result()?;
 
@@ -270,9 +282,17 @@ impl Connection {
                 "s2n_connection_set_config was successful"
             };
 
-            // Setting the config on the connection creates one additional reference to the config
-            // so do not drop so prevent Rust from calling `drop()` at the end of this function.
-            mem::forget(config);
+            // If the C setter was a no-op (same pointer), it didn't take a new
+            // reference. Let `config` drop normally to decrement the clone's refcount.
+            // Otherwise the C side took ownership — forget `config` and drop the old one.
+            let is_same_config = NonNull::new(prev_config_ptr)
+                .is_some_and(|prev| prev.as_ptr() == config.as_mut_ptr());
+            if !is_same_config {
+                if let Some(prev) = NonNull::new(prev_config_ptr) {
+                    drop(Config::from_raw(prev));
+                }
+                mem::forget(config);
+            }
         }
 
         Ok(self)
@@ -354,7 +374,7 @@ impl Connection {
     /// This only applies to TLS1.3. Earlier versions do not support key updates.
     ///
     /// Corresponds to [`s2n_connection_get_key_update_counts`].
-    #[cfg(feature = "unstable-ktls")]
+    #[cfg(all(feature = "unstable-ktls", not(windows)))]
     pub fn key_update_counts(&self) -> Result<KeyUpdateCount, Error> {
         let mut send_key_updates = 0;
         let mut recv_key_updates = 0;
@@ -469,9 +489,9 @@ impl Connection {
             host_name_len: usize,
             context: *mut ::libc::c_void,
         ) -> u8 {
-            let context = &mut *(context as *mut Context);
-            let handler = context.verify_host_callback.as_mut().unwrap();
-            verify_host(host_name, host_name_len, handler)
+            let context = &*(context as *const Context);
+            let handler = context.verify_host_callback.as_ref().unwrap();
+            verify_host(host_name, host_name_len, handler.as_ref())
         }
 
         self.context_mut().verify_host_callback = Some(Box::new(handler));
@@ -503,6 +523,21 @@ impl Connection {
         Ok(self)
     }
 
+    /// Returns the maximum size of outgoing record payloads (the "fragment length").
+    ///
+    /// Corresponds to [`s2n_connection_get_max_fragment_length`].
+    pub fn max_fragment_length(&self) -> Result<u16, Error> {
+        let mut max_fragment_length = 0;
+        unsafe {
+            s2n_connection_get_max_fragment_length(
+                self.connection.as_ptr(),
+                &mut max_fragment_length,
+            )
+            .into_result()?;
+        }
+        Ok(max_fragment_length)
+    }
+
     /// Configure the connection to reduce potentially expensive calls to recv.
     ///
     /// Corresponds to [`s2n_connection_set_recv_buffering`].
@@ -525,17 +560,20 @@ impl Connection {
     }
 
     /// Corresponds to [`s2n_connection_use_corked_io`].
+    ///
+    /// Not available on Windows: the underlying C implementation is gated
+    /// behind `#ifndef _WIN32`.
+    #[cfg(not(windows))]
     pub fn use_corked_io(&mut self) -> Result<&mut Self, Error> {
         unsafe { s2n_connection_use_corked_io(self.connection.as_ptr()).into_result() }?;
         Ok(self)
     }
 
+    #[cfg(feature = "unstable-renegotiate")]
     pub(crate) fn wipe_method<F, T>(&mut self, wipe: F) -> Result<(), Error>
     where
         F: FnOnce(&mut Self) -> Result<T, Error>,
     {
-        let mode = self.mode();
-
         // Safety:
         // We re-init the context after the wipe
         unsafe { self.drop_context()? };
@@ -543,22 +581,37 @@ impl Connection {
         let result = wipe(self);
         // We must initialize the context again whether or not wipe succeeds.
         // A connection without a context is invalid and has undefined behavior.
-        self.init_context(mode);
+        self.init_context();
         result?;
 
         Ok(())
     }
 
-    /// wipes an existing connection and allows it to be reused.
+    /// Resets a connection so that it can be reused.
     ///
-    /// This method erases all data associated with a connection including pending reads.
-    /// This function should be called after all I/O is completed and s2n_shutdown has been
-    /// called. Reusing the same connection handle(s) is more performant than repeatedly
-    /// calling s2n_connection_new and s2n_connection_free
+    /// This method no longer wipes the existing connection. Instead, it replaces the
+    /// connection with a newly allocated one, preserving the mode and config.
     ///
-    /// Corresponds to [`s2n_connection_wipe`].
+    /// This method should be called after all I/O is completed and `Connection::poll_shutdown`
+    /// has been called.
+    #[deprecated(
+        note = "use `Connection::new()` instead; connection reuse provides negligible performance benefit"
+    )]
     pub fn wipe(&mut self) -> Result<&mut Self, Error> {
-        self.wipe_method(|conn| unsafe { s2n_connection_wipe(conn.as_ptr()).into_result() })?;
+        // s2n_connection_wipe is a nightmare of a method, with lifetime issues
+        // that are incredibly difficult to reason about. We do not expose it in
+        // the rust bindings. In our benchmarking, the savings were ~ 2 us, which
+        // is less than 1% of the cost of a handshake.
+        let clean_connection = {
+            let mut connection = Connection::new(self.mode());
+            // config will be none if Connection::set_config has yet to be called
+            if let Some(config) = self.config() {
+                connection.set_config(config)?;
+            }
+            connection
+        };
+        *self = clean_connection;
+
         Ok(self)
     }
 
@@ -647,6 +700,23 @@ impl Connection {
         .map_ok(|_| self)
     }
 
+    /// Returns whether the TLS handshake is fully complete.
+    ///
+    /// "Complete" means all handshake messages have been exchanged and
+    /// consumed, including the TLS 1.2 server Finished message. Once
+    /// this returns `Ok(true)`, the connection is ready for application
+    /// data.
+    ///
+    /// Prefer this over inspecting [`Self::handshake_type`] for
+    /// `"NEGOTIATED"` — that string is set before all handshake bytes
+    /// are consumed and can cause a loop to exit one iteration too early,
+    /// particularly for TLS 1.2.
+    ///
+    /// Corresponds to [`s2n_connection_handshake_complete`].
+    pub fn handshake_complete(&self) -> bool {
+        unsafe { s2n_connection_handshake_complete(self.connection.as_ptr()) }
+    }
+
     /// Encrypts and sends data on a connection where
     /// [negotiate](`Self::poll_negotiate`) has succeeded.
     ///
@@ -654,11 +724,23 @@ impl Connection {
     ///
     /// Corresponds to [`s2n_send`].
     #[cfg(not(feature = "unstable-renegotiate"))]
+    // don't show the renegotiate config in docs.rs, this method has the same signature and docs regardless of that cfg.
+    #[cfg_attr(docsrs, doc(cfg(true)))]
     pub fn poll_send(&mut self, buf: &[u8]) -> Poll<Result<usize, Error>> {
+        unsafe { self.immutable_poll_send(buf) }
+    }
+
+    /// Copy of poll_send using &self
+    ///
+    /// # Safety
+    ///
+    /// Exclusively for use with the split Read/WriteHalf APIs. This is safe as we know
+    /// that only the write half is able to call this API.
+    unsafe fn immutable_poll_send(&self, buf: &[u8]) -> Poll<Result<usize, Error>> {
         let mut blocked = s2n_blocked_status::NOT_BLOCKED;
         let buf_len: isize = buf.len().try_into().map_err(|_| Error::INVALID_INPUT)?;
         let buf_ptr = buf.as_ptr() as *const ::libc::c_void;
-        unsafe { s2n_send(self.connection.as_ptr(), buf_ptr, buf_len, &mut blocked).into_poll() }
+        s2n_send(self.connection.as_ptr(), buf_ptr, buf_len, &mut blocked).into_poll()
     }
 
     #[cfg(not(feature = "unstable-renegotiate"))]
@@ -680,8 +762,21 @@ impl Connection {
     /// Corresponds to [`s2n_recv`].
     pub fn poll_recv(&mut self, buf: &mut [u8]) -> Poll<Result<usize, Error>> {
         let buf_len: isize = buf.len().try_into().map_err(|_| Error::INVALID_INPUT)?;
-        let buf_ptr = buf.as_ptr() as *mut ::libc::c_void;
+        let buf_ptr = buf.as_mut_ptr() as *mut ::libc::c_void;
         self.poll_recv_raw(buf_ptr, buf_len)
+    }
+
+    /// Copy of poll_recv using &self
+    ///
+    /// # Safety
+    ///
+    /// Exclusively for use with the split Read/WriteHalf APIs. This is safe as we know
+    /// that only the read half is able to call this API.
+    unsafe fn immutable_poll_recv(&self, buf: &mut [u8]) -> Poll<Result<usize, Error>> {
+        let buf_len: isize = buf.len().try_into().map_err(|_| Error::INVALID_INPUT)?;
+        let buf_ptr = buf.as_mut_ptr() as *mut ::libc::c_void;
+        let mut blocked = s2n_blocked_status::NOT_BLOCKED;
+        s2n_recv(self.connection.as_ptr(), buf_ptr, buf_len, &mut blocked).into_poll()
     }
 
     /// Reads and decrypts data from a connection where
@@ -702,7 +797,7 @@ impl Connection {
         buf: &mut [MaybeUninit<u8>],
     ) -> Poll<Result<usize, Error>> {
         let buf_len: isize = buf.len().try_into().map_err(|_| Error::INVALID_INPUT)?;
-        let buf_ptr = buf.as_ptr() as *mut ::libc::c_void;
+        let buf_ptr = buf.as_mut_ptr() as *mut ::libc::c_void;
 
         // Safety:
         // 1. s2n_recv never writes uninitialized garbage to `buf`.
@@ -710,6 +805,22 @@ impl Connection {
         // `n` bytes of `buf` have been initialized, which allows this
         // function to return `Ok(n)`
         self.poll_recv_raw(buf_ptr, buf_len)
+    }
+
+    unsafe fn immutable_poll_recv_uninitialized(
+        &self,
+        buf: &mut [MaybeUninit<u8>],
+    ) -> Poll<Result<usize, Error>> {
+        let buf_len: isize = buf.len().try_into().map_err(|_| Error::INVALID_INPUT)?;
+        let buf_ptr = buf.as_mut_ptr() as *mut ::libc::c_void;
+
+        // Safety:
+        // 1. s2n_recv never writes uninitialized garbage to `buf`.
+        // 2. if s2n_recv returns `+n`, it guarantees that the first
+        // `n` bytes of `buf` have been initialized, which allows this
+        // function to return `Ok(n)`
+        let mut blocked = s2n_blocked_status::NOT_BLOCKED;
+        s2n_recv(self.connection.as_ptr(), buf_ptr, buf_len, &mut blocked).into_poll()
     }
 
     /// Attempts to flush any data previously buffered by a call to [send](`Self::poll_send`).
@@ -785,6 +896,23 @@ impl Connection {
                 .into_poll()
                 .map_ok(|_| self)
         }
+    }
+
+    /// Copy of poll_shutdown_send using &self that does not return a &mut Self
+    ///
+    /// # Safety
+    ///
+    /// Exclusively for use with the split Read/WriteHalf APIs. This is safe as we know
+    /// that only the write half is able to call this API.
+    unsafe fn immutable_poll_shutdown_send(&self) -> Poll<Result<(), Error>> {
+        if !self.remaining_blinding_delay()?.is_zero() {
+            return Poll::Pending;
+        }
+        let mut blocked = s2n_blocked_status::NOT_BLOCKED;
+
+        s2n_shutdown_send(self.connection.as_ptr(), &mut blocked)
+            .into_poll()
+            .map_ok(|_| ())
     }
 
     /// Returns the TLS alert code, if any
@@ -1213,6 +1341,43 @@ impl Connection {
         }
     }
 
+    /// Returns a string describing the public key algorithm and parameters of
+    /// the leaf certificate for the given connection `mode`.
+    ///
+    /// Use [`Mode::Server`] to query the server certificate and [`Mode::Client`]
+    /// to query the client certificate. The returned string has one of the
+    /// following forms:
+    /// - RSA: `"rsa2048"`, `"rsa3072"`, `"rsa4096"`, or `"rsa<keysize>"`
+    /// - ECDSA: `"ecdsa_secp256r1"`, `"ecdsa_secp384r1"`, `"ecdsa_secp521r1"`
+    /// - ML-DSA: `"mldsa44"`, `"mldsa65"`, `"mldsa87"`
+    ///
+    /// Querying the peer's certificate ([`Mode::Client`] on a server, or
+    /// [`Mode::Server`] on a client) requires that the peer's certificate chain
+    /// has been validated during the handshake.
+    ///
+    /// Corresponds to [`s2n_conn_get_signature_public_key_type`].
+    pub fn signature_public_key_type(&self, mode: Mode) -> Result<String, Error> {
+        // The API writes a null-terminated string into a caller-provided
+        // buffer. 32 bytes comfortably fits every defined output (the longest
+        // is "ecdsa_secp256r1" at 16 bytes including the null terminator); a
+        // larger output would surface as S2N_ERR_INSUFFICIENT_MEM_SIZE.
+        let mut buffer = [0u8; 32];
+        let mut output_size = buffer.len() as u32;
+        unsafe {
+            s2n_conn_get_signature_public_key_type(
+                self.connection.as_ptr(),
+                mode.into(),
+                buffer.as_mut_ptr() as *mut std::ffi::c_char,
+                &mut output_size,
+            )
+            .into_result()?;
+        }
+
+        // `output_size` includes the null terminator; drop it before decoding.
+        let len = (output_size as usize).saturating_sub(1);
+        String::from_utf8(buffer[..len].to_vec()).map_err(|_| Error::INVALID_INPUT)
+    }
+
     /// Corresponds to [`s2n_connection_get_selected_digest_algorithm`].
     pub fn selected_hash_algorithm(&self) -> Result<HashAlgorithm, Error> {
         let mut hash_alg = s2n_tls_hash_algorithm::NONE;
@@ -1303,6 +1468,9 @@ impl Connection {
     }
 
     /// Returns the validated peer certificate chain.
+    ///
+    /// Note that this will include the CA from the trust store, even if the CA
+    /// was elided in the actual Certificate message.
     // 'static lifetime is because this copies the certificate chain from the connection into a new
     // chain, so the lifetime is independent of the connection.
     ///
@@ -1442,6 +1610,9 @@ impl Connection {
     ///
     /// This may be called repeatedly to support multiple PSKs.
     ///
+    /// All PSKs must be appended before a PSK is chosen for the connection.
+    /// Once the handshake has chosen a PSK, this method will error.
+    ///
     /// Corresponds to [`s2n_connection_append_psk`].
     pub fn append_psk(&mut self, psk: &Psk) -> Result<(), Error> {
         unsafe {
@@ -1555,7 +1726,6 @@ impl Connection {
 }
 
 struct Context {
-    mode: Mode,
     waker: Option<Waker>,
     async_callback: Option<AsyncCallback>,
     verify_host_callback: Option<Box<dyn VerifyHostNameCallback>>,
@@ -1568,9 +1738,8 @@ struct Context {
 }
 
 impl Context {
-    fn new(mode: Mode) -> Self {
+    fn new() -> Self {
         Context {
-            mode,
             waker: None,
             async_callback: None,
             verify_host_callback: None,
@@ -1617,6 +1786,17 @@ impl Connection {
             )
             .into_result()
         }?;
+
+        // A zero length means no parameters were received, so there is nothing to return.
+        // A null pointer with a non-zero length is invalid, and must not reach `from_raw_parts`.
+        if len == 0 {
+            return Ok(&[]);
+        }
+
+        if ptr.is_null() {
+            return Err(Error::UNEXPECTED_NULL);
+        }
+
         let buffer = unsafe { core::slice::from_raw_parts(ptr, len as _) };
         Ok(buffer)
     }
@@ -1690,9 +1870,13 @@ mod tests {
     use super::*;
     use crate::{
         security::Policy,
-        testing::{build_config, config_builder, LIFOSessionResumption, SniTestCerts, TestPair},
+        testing::{
+            build_config, config_builder, CertKeyPair, InsecureAcceptAllCertificatesHandler,
+            LIFOSessionResumption, SniTestCerts, TestPair,
+        },
     };
     use std::{
+        collections::VecDeque,
         net::{IpAddr, Ipv4Addr, SocketAddr},
         time::SystemTime,
     };
@@ -1932,6 +2116,326 @@ mod tests {
             assert_eq!(test_pair.client.signature_scheme(), None);
             assert_eq!(test_pair.server.signature_scheme(), None);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn signature_public_key_type_rsa() -> Result<(), Box<dyn std::error::Error>> {
+        // The default test cert is a 4096-bit RSA cert.
+        let config = build_config(&security::DEFAULT_TLS13)?;
+        let mut pair = TestPair::from_config(&config);
+        pair.handshake()?;
+
+        // The server's own certificate and the client's view of the peer
+        // (server) certificate should both report "rsa4096".
+        assert_eq!(
+            pair.server.signature_public_key_type(Mode::Server)?,
+            "rsa4096"
+        );
+        assert_eq!(
+            pair.client.signature_public_key_type(Mode::Server)?,
+            "rsa4096"
+        );
+
+        // No client auth was configured, so there is no validated client
+        // certificate to describe.
+        let err = pair
+            .server
+            .signature_public_key_type(Mode::Client)
+            .unwrap_err();
+        assert_eq!(err.name(), "S2N_ERR_CERT_NOT_VALIDATED");
+
+        Ok(())
+    }
+
+    #[test]
+    fn signature_public_key_type_ecdsa() -> Result<(), Box<dyn std::error::Error>> {
+        // Build a config that serves an ECDSA (secp256r1) certificate so we
+        // exercise a non-RSA output and the longest string variant.
+        let keypair = SniTestCerts::AlligatorEcdsa.get();
+        let config = {
+            let mut builder = crate::config::Builder::new();
+            builder.set_security_policy(&security::DEFAULT_TLS13)?;
+            builder.load_pem(keypair.cert(), keypair.key())?;
+            builder.set_verify_host_callback(
+                crate::testing::InsecureAcceptAllCertificatesHandler {},
+            )?;
+            builder.with_system_certs(false)?;
+            builder.trust_pem(keypair.cert())?;
+            builder.build()?
+        };
+
+        let mut pair = TestPair::from_config(&config);
+        pair.handshake()?;
+
+        assert_eq!(
+            pair.server.signature_public_key_type(Mode::Server)?,
+            "ecdsa_secp256r1"
+        );
+        assert_eq!(
+            pair.client.signature_public_key_type(Mode::Server)?,
+            "ecdsa_secp256r1"
+        );
+
+        Ok(())
+    }
+
+    /// Reads the TLS record payload length from a record header in the buffer.
+    ///
+    /// TLS record header format:
+    /// ```
+    /// struct RecordHeader {
+    ///     content: u8,
+    ///     version: u16,
+    ///     length: u8
+    /// }
+    /// ```
+    fn read_record_length(buffer: &VecDeque<u8>) -> u16 {
+        let high = buffer[3] as u16;
+        let low = buffer[4] as u16;
+        (high << 8) | low
+    }
+
+    /// Confirm that the large (16KB) record size is used by both newly
+    /// created connections and wiped (reused) connections.
+    #[test]
+    #[allow(deprecated)]
+    fn max_record_size_configuration() -> Result<(), Box<dyn std::error::Error>> {
+        /// Default max payload len
+        const MAX_PAYLOAD_LEN: u16 = 8087;
+        /// inner content type + GCM auth tag
+        const PAYLOAD_OVERHEAD: u16 = 1 + 16;
+        const MAX_TLS_RECORD_LEN: u16 = MAX_PAYLOAD_LEN + PAYLOAD_OVERHEAD;
+        let config = build_config(&security::DEFAULT_TLS13)?;
+
+        // A buffer large enough to fill a full record.
+        let send_data = vec![0u8; (MAX_TLS_RECORD_LEN + 100) as usize];
+
+        let new_conn_record_length = {
+            let mut pair = TestPair::from_config(&config);
+            pair.handshake()?;
+            pair.io.server_tx_stream.borrow_mut().clear();
+
+            assert!(pair.server.poll_send(&send_data).is_ready());
+
+            let server_tx = pair.io.server_tx_stream.borrow();
+            read_record_length(&server_tx)
+        };
+        assert_eq!(new_conn_record_length, MAX_TLS_RECORD_LEN);
+
+        let wiped_conn_record_length = {
+            let mut pair = TestPair::from_config(&config);
+            pair.handshake()?;
+
+            // Wipe both connections to simulate reuse
+            pair.server.wipe()?;
+            pair.server.set_config(config.clone())?;
+            pair.client.wipe()?;
+            pair.client.set_config(config.clone())?;
+
+            // Rebuild the TestPair with the wiped connections to re-register IO
+            let mut pair = TestPair::from_connections(pair.client, pair.server);
+            pair.handshake()?;
+            assert!(pair.server.poll_send(&send_data).is_ready());
+
+            let server_tx = pair.io.server_tx_stream.borrow();
+            read_record_length(&server_tx)
+        };
+        assert_eq!(wiped_conn_record_length, MAX_TLS_RECORD_LEN);
+
+        Ok(())
+    }
+
+    #[test]
+    fn set_max_fragment_length() -> Result<(), Error> {
+        let certs = CertKeyPair::default();
+
+        /// https://www.rfc-editor.org/info/rfc8446/#section-5.1
+        /// > The length MUST NOT exceed 2^14 bytes.
+        const MAX_PAYLOAD_LEN: u16 = 1 << 14;
+        /// inner content type + GCM auth tag
+        const PAYLOAD_OVERHEAD: u16 = 1 + 16;
+
+        // A buffer large enough to fill a full record. We are just
+        // trying to send enough data to go past our configured max_fragment_length
+        let send_data = vec![0u8; MAX_PAYLOAD_LEN as usize];
+
+        // Valid fragment lengths, including the boundary values, produce
+        // expected record sizes.
+        for max_fragment_length in [1, 1024, 8000, 16384] {
+            let config = {
+                let mut config = crate::config::Builder::new();
+                config.set_security_policy(&security::DEFAULT_TLS13)?;
+                config.set_verify_host_callback(InsecureAcceptAllCertificatesHandler {})?;
+                config.set_max_fragment_length(max_fragment_length)?;
+                config.load_pem(certs.cert(), certs.key())?;
+                config.trust_pem(certs.cert())?;
+                config.build()?
+            };
+            let mut pair = TestPair::from_config(&config);
+            pair.handshake()?;
+            assert_eq!(pair.server.max_fragment_length()?, max_fragment_length);
+            assert_eq!(pair.client.max_fragment_length()?, max_fragment_length);
+
+            pair.io.server_tx_stream.borrow_mut().clear();
+            assert!(pair.server.poll_send(&send_data).is_ready());
+
+            let server_tx = pair.io.server_tx_stream.borrow();
+            let record_length = read_record_length(&server_tx);
+
+            let expected_record_length = max_fragment_length + PAYLOAD_OVERHEAD;
+            assert_eq!(record_length, expected_record_length);
+        }
+
+        Ok(())
+    }
+
+    /// Test that a failed set_config does not cause a use-after-free.
+    ///
+    /// Previously, set_config would drop the old config before confirming the
+    /// new config was successfully installed. If the C setter rejected the new
+    /// config, the connection would hold a dangling pointer. This test verifies
+    /// the fix: the old config remains valid when set_config fails.
+    #[test]
+    fn set_config_failure_no_use_after_free() {
+        // Create a valid config and install it on a CLIENT connection.
+        let good_config = {
+            let mut builder = crate::config::Builder::new();
+            builder.set_security_policy(&security::DEFAULT).unwrap();
+            builder.build().unwrap()
+        };
+        let mut conn = Connection::new_client();
+        conn.set_config(good_config).unwrap();
+
+        // Create a config that will be rejected for a CLIENT connection:
+        // loading two certificate chains triggers S2N_ERR_TOO_MANY_CERTIFICATES
+        // because "only 1 certificate is supported in client mode".
+        let rsa_keypair = crate::testing::CertKeyPair::default();
+        let ecdsa_keypair =
+            crate::testing::CertKeyPair::from_path("ecdsa_p384_pkcs1_", "cert", "key", "cert");
+        let bad_config = {
+            let mut builder = crate::config::Builder::new();
+            builder.set_security_policy(&security::DEFAULT).unwrap();
+
+            // Use load_chain to add multiple certs (load_pem only allows one).
+            let rsa_chain = rsa_keypair.into_certificate_chain();
+            let ecdsa_chain = ecdsa_keypair.into_certificate_chain();
+            builder.load_chain(rsa_chain).unwrap();
+            builder.load_chain(ecdsa_chain).unwrap();
+            builder.build().unwrap()
+        };
+
+        // This should fail but NOT cause a use-after-free.
+        let result = conn.set_config(bad_config);
+        let err = result.unwrap_err();
+        assert_eq!(err.name(), "S2N_ERR_TOO_MANY_CERTIFICATES");
+
+        // The connection should still be usable (no dangling pointer).
+        // Dropping the connection exercises drop_config which would crash
+        // if the old config had been freed.
+        drop(conn);
+    }
+
+    /// `wipe` preserves the mode (client/server) of the connection.
+    #[test]
+    #[allow(deprecated)]
+    fn wipe_preserves_mode() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client = Connection::new_client();
+        client.wipe()?;
+        assert_eq!(client.mode(), Mode::Client);
+
+        let mut server = Connection::new_server();
+        server.wipe()?;
+        assert_eq!(server.mode(), Mode::Server);
+        Ok(())
+    }
+
+    /// `wipe` preserves the config set on the connection.
+    #[test]
+    #[allow(deprecated)]
+    fn wipe_preserves_config() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::connection::Builder;
+
+        let config = build_config(&security::DEFAULT_TLS13)?;
+        let mut conn = config.build_connection(Mode::Server)?;
+
+        let config_ptr_before = conn.config().unwrap().as_mut_ptr();
+
+        conn.wipe()?;
+
+        let config_ptr_after = conn.config().unwrap().as_mut_ptr();
+
+        assert_eq!(config_ptr_before, config_ptr_after);
+        Ok(())
+    }
+
+    /// `wipe` clears any application context stored on the connection.
+    #[test]
+    #[allow(deprecated)]
+    fn wipe_clears_application_context() -> Result<(), Box<dyn std::error::Error>> {
+        let mut conn = Connection::new_server();
+
+        conn.set_application_context(1142_u32);
+        assert_eq!(*conn.application_context::<u32>().unwrap(), 1142);
+
+        conn.wipe()?;
+
+        // After a wipe, the previously stored application context is gone.
+        assert!(conn.application_context::<u32>().is_none());
+        Ok(())
+    }
+
+    /// A wiped connection can be reused for a subsequent handshake.
+    #[test]
+    #[allow(deprecated)]
+    fn wipe_allows_connection_reuse() -> Result<(), Box<dyn std::error::Error>> {
+        // arbitrary policy. This test has no specific parameter expectations
+        let config = build_config(&security::DEFAULT)?;
+
+        let mut pair = TestPair::from_config(&config);
+        pair.handshake()?;
+        assert_eq!(pair.client.actual_protocol_version()?, Version::TLS13);
+        assert_eq!(pair.server.actual_protocol_version()?, Version::TLS13);
+
+        pair.client.wipe()?;
+        pair.server.wipe()?;
+
+        // wipe removes IO state: with the send/recv callbacks gone, the
+        // handshake can't move any bytes and fails with an IO error.
+        let io_error = pair.handshake().unwrap_err();
+        assert_eq!(io_error.name(), "S2N_ERR_IO");
+
+        pair.client.wipe()?;
+        pair.server.wipe()?;
+
+        // When IO callbacks are set, the handshake succeeds
+        let mut reused = TestPair::from_connections(pair.client, pair.server);
+        reused.handshake()?;
+        assert_eq!(reused.client.actual_protocol_version()?, Version::TLS13);
+        assert_eq!(reused.server.actual_protocol_version()?, Version::TLS13);
+        Ok(())
+    }
+
+    /// Reading the peer's QUIC transport parameters is safe when they are empty.
+    #[test]
+    #[cfg(feature = "quic")]
+    fn empty_quic_transport_parameters() -> Result<(), Box<dyn std::error::Error>> {
+        let config = build_config(&security::DEFAULT_TLS13)?;
+        let mut pair = TestPair::from_config(&config);
+        pair.client.enable_quic()?;
+        pair.server.enable_quic()?;
+        pair.server
+            .set_quic_transport_parameters(b"server params")?;
+
+        // The peer's parameters haven't been received yet.
+        assert!(pair.server.quic_transport_parameters()?.is_empty());
+
+        // The client set no parameters, so it sends an empty extension.
+        pair.handshake()?;
+        assert!(pair.server.quic_transport_parameters()?.is_empty());
+
+        // Non-empty parameters are still returned.
+        assert_eq!(pair.client.quic_transport_parameters()?, b"server params");
         Ok(())
     }
 }

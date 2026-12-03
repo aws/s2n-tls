@@ -15,6 +15,7 @@
 
 #include "tls/extensions/s2n_client_key_share.h"
 
+#include "crypto/s2n_openssl.h"
 #include "crypto/s2n_pq.h"
 #include "error/s2n_errno.h"
 #include "stuffer/s2n_stuffer.h"
@@ -98,7 +99,40 @@ static int s2n_generate_default_ecc_key_share(struct s2n_connection *conn, struc
          **/
         client_params->negotiated_curve = server_curve;
     } else {
+        /* The standalone share always uses the most preferred curve.
+         * The optimization below never changes which curve is
+         * offered, only whether a key has to be generated for it.
+         */
         client_params->negotiated_curve = ecc_pref->ecc_curves[0];
+
+        /* The PQ hybrid share is generated first and contains a classical ECDHE key.
+         * If that key is already on the curve we want, reuse it instead of generating
+         * a second key on the same curve. RFC 9954 Section 3.2 permits reusing the
+         * key_exchange value of one algorithm across KeyShareEntries in a ClientHello:
+         * https://www.rfc-editor.org/rfc/rfc9954#section-3.2
+         */
+
+        /* EVP_PKEY_up_ref was added in OpenSSL 1.1.0 and is absent from OpenSSL 1.0.2,
+         * which s2n still supports. s2n normalizes LibreSSL's OPENSSL_VERSION_NUMBER in
+         * s2n_openssl.h, so this check is also correct for LibreSSL, and BoringSSL and
+         * AWS-LC both provide EVP_PKEY_up_ref.
+         */
+#if S2N_OPENSSL_VERSION_AT_LEAST(1, 1, 0)
+        struct s2n_ecc_evp_params *hybrid_ecc = &conn->kex_params.client_kem_group_params.ecc_params;
+        POSIX_ENSURE_REF(hybrid_ecc);
+        const struct s2n_ecc_named_curve *hybrid_curve = hybrid_ecc->negotiated_curve;
+
+        if (client_params->evp_pkey == NULL && hybrid_curve && hybrid_ecc->evp_pkey != NULL
+                && hybrid_curve == ecc_pref->ecc_curves[0]) {
+            /*
+             * Assigning evp_pkey is what skips the keygen: s2n_ecdhe_parameters_send
+             * below only generates a key when evp_pkey is NULL, so it now just
+             * serializes this key into the standalone KeyShareEntry.
+             */
+            POSIX_GUARD_OSSL(EVP_PKEY_up_ref(hybrid_ecc->evp_pkey), S2N_ERR_ECDHE_GEN_KEY);
+            client_params->evp_pkey = hybrid_ecc->evp_pkey;
+        }
+#endif
     }
     POSIX_GUARD(s2n_ecdhe_parameters_send(client_params, out));
 
@@ -132,9 +166,9 @@ static int s2n_generate_pq_key_share(struct s2n_stuffer *out, struct s2n_kem_gro
     } else { /* Hybrid PQ */
         if (kem_group->send_kem_first) {
             POSIX_GUARD(s2n_kem_send_public_key(out, kem_params));
-            POSIX_GUARD_RESULT(s2n_ecdhe_send_public_key(ecc_params, out, kem_params->len_prefixed));
+            POSIX_GUARD_RESULT(s2n_ecdhe_send_public_key(ecc_params, out));
         } else {
-            POSIX_GUARD_RESULT(s2n_ecdhe_send_public_key(ecc_params, out, kem_params->len_prefixed));
+            POSIX_GUARD_RESULT(s2n_ecdhe_send_public_key(ecc_params, out));
             POSIX_GUARD(s2n_kem_send_public_key(out, kem_params));
         }
     }
@@ -193,7 +227,6 @@ static int s2n_generate_default_pq_key_share(struct s2n_connection *conn, struct
     } else {
         client_params->kem_group = s2n_kem_preferences_get_highest_priority_group(kem_pref);
         POSIX_ENSURE_REF(client_params->kem_group);
-        client_params->kem_params.len_prefixed = s2n_tls13_client_must_use_hybrid_kem_length_prefix(kem_pref);
     }
 
     POSIX_GUARD(s2n_generate_pq_key_share(out, client_params));
@@ -315,12 +348,6 @@ static int s2n_client_key_share_recv_hybrid_partial_ecc(struct s2n_stuffer *key_
     POSIX_ENSURE_REF(kem_group);
     POSIX_ENSURE_REF(kem_group->curve);
 
-    if (new_client_params->kem_params.len_prefixed) {
-        uint16_t ec_share_size = 0;
-        POSIX_GUARD(s2n_stuffer_read_uint16(key_share, &ec_share_size));
-        POSIX_ENSURE(ec_share_size == kem_group->curve->share_size, S2N_ERR_SIZE_MISMATCH);
-    }
-
     POSIX_GUARD(s2n_client_key_share_parse_ecc(key_share, kem_group->curve, &new_client_params->ecc_params));
 
     /* If we were unable to parse the EC portion of the share, negotiated_curve
@@ -383,33 +410,22 @@ static int s2n_client_key_share_recv_pq(struct s2n_connection *conn, struct s2n_
         return S2N_SUCCESS;
     }
 
-    /* The length of the key share must be one of two possible lengths. Its internal values are either length
-     * prefixed, or they are not. */
     uint16_t actual_share_size = key_share->blob.size;
-    uint16_t unprefixed_share_size = kem_group->curve->share_size + kem_group->kem->public_key_length;
-    uint16_t prefixed_share_size = (2 * S2N_SIZE_OF_KEY_SHARE_SIZE) + unprefixed_share_size;
+    uint16_t expected_share_size = kem_group->curve->share_size + kem_group->kem->public_key_length;
 
     /* Ignore KEM groups with unexpected overall total share sizes */
-    if ((actual_share_size != unprefixed_share_size) && (actual_share_size != prefixed_share_size)) {
+    if (actual_share_size != expected_share_size) {
         return S2N_SUCCESS;
     }
-
-    bool is_share_length_prefixed = (actual_share_size == prefixed_share_size);
 
     DEFER_CLEANUP(struct s2n_kem_group_params new_client_params = { 0 }, s2n_kem_group_free);
     new_client_params.kem_group = kem_group;
 
-    /* Need to save whether the client included the length prefix so that we can match their behavior in our response. */
-    new_client_params.kem_params.len_prefixed = is_share_length_prefixed;
     new_client_params.kem_params.kem = kem_group->kem;
 
     /* Note: the PQ share size is validated in s2n_kem_recv_public_key() */
     /* Ignore PQ and ECC groups with public keys we can't parse */
     if (kem_group->curve == &s2n_ecc_curve_none) { /* Pure PQ */
-        /* we only support pure PQ for modern MLKEM groups, which are not length prefixed. */
-        if (is_share_length_prefixed) {
-            return S2N_SUCCESS;
-        }
         if (s2n_kem_recv_public_key(key_share, &new_client_params.kem_params) != S2N_SUCCESS) {
             return S2N_SUCCESS;
         }

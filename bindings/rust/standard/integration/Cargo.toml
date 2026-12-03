@@ -21,21 +21,21 @@ pq = [ "s2n-tls/pq" ]
 boringssl = ["tls-harness/boringssl"]
 
 [dependencies]
-s2n-tls = { path = "../../extended/s2n-tls", features = ["unstable-testing", "unstable-crl"]}
-s2n-tls-hyper = { path = "../s2n-tls-hyper" }
-s2n-tls-tokio = { path = "../../extended/s2n-tls-tokio" }
 s2n-tls-sys = { path = "../../extended/s2n-tls-sys", features = ["unstable-async_offload", "unstable-renegotiate"] }
 aws-lc-sys = "*"
-tls-harness = { path = "../tls-harness" }
 
 [dev-dependencies]
 openssl = { version = "0.10", features = ["vendored"] }
 tokio = { version = "1", features = ["macros", "test-util"] }
 tokio-openssl = { version = "0.6.5" }
 rustls = "0.23"
-
-brass-aphid-wire-decryption = "0.0.2"
-brass-aphid-wire-messages = "0.0.2"
+brass-aphid-wire-decryption = "0.0.4"
+brass-aphid-wire-messages = "0.0.6"
+foreign-types = "0.3" # newer versions require updated ForeignTypeRef, see https://github.com/sfackler/rust-openssl/issues/2298
+s2n-tls = { path = "../../extended/s2n-tls", features = ["unstable-testing", "unstable-crl", "unstable-events", "unstable-ktls"]}
+s2n-tls-hyper = { path = "../s2n-tls-hyper" }
+s2n-tls-tokio = { path = "../../extended/s2n-tls-tokio" }
+tls-harness = { path = "../tls-harness" }
 
 tracing = "0.1"
 tracing-subscriber = "0.3"
@@ -47,13 +47,24 @@ bytes = "1.8"
 hyper = "1.5"
 hyper-util = "0.1"
 
+rcgen = { version = "0.14.1", default-features = false, features = ["aws_lc_rs", "pem"] }
 dhat = "0.3.3"
-tabled = "0.21.0"
+tabled = "0.22.0"
+serde_json = "1"
 
+# The most recent published metrics subscriber assumes the Linux binding types for the
+# s2n_tls_extension_type enum (u32 vs i32), so it can't compile on Windows.
+[target.'cfg(not(target_os = "windows"))'.dev-dependencies]
+# This should be the latest version of metrics subscriber available on crates.io
+old-metrics-subscriber = { package = "s2n-tls-metrics-subscriber", version = "0.0.7" }
+
+# BoringSSL is provided by the `btls` crate; see the note in
+# tls-harness/Cargo.toml for why it is used instead of `boring`.
+#
 # NOTE: BoringSSL is disabled on macOS to avoid symbol collisions with
-# OpenSSL; see https://github.com/aws/s2n-tls/pull/5659 for details.
-[target.'cfg(not(target_os = "macos"))'.dev-dependencies.boring]
-git = "https://github.com/kaukabrizvi/boring.git"
+# OpenSSL (see https://github.com/aws/s2n-tls/pull/5659), and on Windows because BoringSSL can't be built under the MSYS2/MinGW toolchain.
+[target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dev-dependencies.btls]
+version = "0.5.6"
 features = ["prefix-symbols"]
 
 [build-dependencies]
@@ -61,4 +72,4 @@ features = ["prefix-symbols"]
 # Since this overrides the dependency from the openssl-src crate,
 # the features are copied from the openssl-src crate's Cargo.toml:
 # https://github.com/sfackler/rust-openssl/blob/eb88fb0533c3593cc2fff6d03cf2befea8ecbe27/openssl-sys/Cargo.toml#L31
-openssl-src = { version = "300.5", optional = true, features = ["legacy"] }
+openssl-src = { version = "400.0", optional = true, features = ["legacy"] }
