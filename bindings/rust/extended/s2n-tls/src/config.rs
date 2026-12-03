@@ -183,13 +183,26 @@ pub struct Builder {
 }
 
 impl Builder {
-    /// # Warning
+    /// By default, this config has two non-recommended behaviors.
     ///
-    /// The newly created Builder will create Configs that use the default security policy.
-    /// Consider changing this depending on your security and compatibility requirements
-    /// by calling [`Builder::set_security_policy`].
-    /// See the s2n-tls usage guide:
-    /// <https://aws.github.io/s2n-tls/usage-guide/ch06-security-policies.html>
+    /// ## ⚠️ Loads System Trust Store ⚠️
+    ///
+    /// [`Builder::with_system_certs`] is `true` by default. System trust stores will
+    /// often consume 1 MB+, which is inefficient. Consider trusting only the
+    /// minimal set of CAs needed by setting `with_system_certs` to `false`, and
+    /// calling [`Builder::trust_pem`] on the minimal set of CA's.
+    ///
+    /// This behavior will be updated in a future version bump.
+    ///
+    /// ## ⚠️ Uses default security policy ⚠️
+    ///
+    /// The config will be loaded with a "good default" which controls the ciphers,
+    /// groups, version, etc that can be negotiated. This is a moving target, and
+    /// will change over time.
+    ///
+    /// Consider setting an explicit security policy to meet your compatibility
+    /// and compliance requirements through [`Builder::set_security_policy`].
+    /// Additional documentation can be found in the [s2n-tls usage guide](https://aws.github.io/s2n-tls/usage-guide/ch06-security-policies.html)
     ///
     /// Corresponds to [`s2n_config_new_minimal`],
     /// but also calls [`s2n_config_set_client_hello_cb_mode`] to set the client
@@ -498,9 +511,12 @@ impl Builder {
         Ok(self)
     }
 
+    /// Clears the trust store of all certificates. This also prevents build from reloading the default system certificates.
+    ///
     /// Corresponds to [`s2n_config_wipe_trust_store`].
     pub fn wipe_trust_store(&mut self) -> Result<&mut Self, Error> {
         unsafe { s2n_config_wipe_trust_store(self.as_mut_ptr()).into_result()? };
+        self.load_system_certs = false;
         Ok(self)
     }
 
@@ -570,9 +586,11 @@ impl Builder {
             host_name_len: usize,
             context: *mut ::libc::c_void,
         ) -> u8 {
-            let context = &mut *(context as *mut Context);
-            let handler = context.verify_host_callback.as_mut().unwrap();
-            verify_host(host_name, host_name_len, handler)
+            // Cloned Configs share one context, so only take a shared
+            // reference: a `&mut` would be UB under concurrent handshakes.
+            let context = &*(context as *const Context);
+            let handler = context.verify_host_callback.as_ref().unwrap();
+            verify_host(host_name, host_name_len, handler.as_ref())
         }
 
         let context = unsafe {
@@ -618,6 +636,18 @@ impl Builder {
         Ok(self)
     }
 
+    /// Sets the maximum size of outgoing records (the "fragment length").
+    /// Corresponds to [`s2n_config_set_max_fragment_length`].
+    pub fn set_max_fragment_length(
+        &mut self,
+        max_fragment_length: u16,
+    ) -> Result<&mut Self, Error> {
+        unsafe {
+            s2n_config_set_max_fragment_length(self.as_mut_ptr(), max_fragment_length).into_result()
+        }?;
+        Ok(self)
+    }
+
     /// Corresponds to [`s2n_config_add_custom_x509_extension`].
     #[cfg(feature = "unstable-custom_x509_extensions")]
     pub fn add_custom_x509_extension(&mut self, extension_oid: &str) -> Result<&mut Self, Error> {
@@ -655,10 +685,12 @@ impl Builder {
             with_context(conn_ptr, |conn, context| {
                 let callback = context.cert_validation_callback_sync.as_ref();
                 callback.map(|callback| {
-                    let accepted = callback.handle_validation(conn, &mut info).unwrap();
+                    let accepted = callback.handle_validation(conn, &mut info);
+                    // SAFETY: resolved from within the cert validation callback,
+                    // where the owning connection is guaranteed to be alive.
                     match accepted {
-                        true => info.accept().unwrap(),
-                        false => info.reject().unwrap(),
+                        true => unsafe { info.accept(conn) }.unwrap(),
+                        false => unsafe { info.reject(conn) }.unwrap(),
                     }
                 })
             });
@@ -672,6 +704,55 @@ impl Builder {
             self.config.context_mut()
         };
         context.cert_validation_callback_sync = Some(handler);
+
+        unsafe {
+            s2n_config_set_cert_validation_cb(
+                self.as_mut_ptr(),
+                Some(cert_validation_cb),
+                core::ptr::null_mut(),
+            )
+            .into_result()?;
+        }
+
+        Ok(self)
+    }
+
+    /// Set a callback function to perform custom cert validation asynchronously.
+    ///
+    /// This is the asynchronous variant of
+    /// [`Builder::set_cert_validation_callback_sync`]. The callback receives an
+    /// owned [`CertValidationInfo`] and may return a [`ConnectionFuture`] to run
+    /// asynchronous work off of the handshake thread. The application MUST
+    /// eventually call [`CertValidationInfo::accept`] or
+    /// [`CertValidationInfo::reject`] to unblock the handshake.
+    ///
+    /// Corresponds to [`s2n_config_set_cert_validation_cb`].
+    #[cfg(feature = "unstable-crl")]
+    pub fn set_cert_validation_callback<T: 'static + CertValidationCallback>(
+        &mut self,
+        handler: T,
+    ) -> Result<&mut Self, Error> {
+        unsafe extern "C" fn cert_validation_cb(
+            conn_ptr: *mut s2n_connection,
+            validation_info: *mut s2n_cert_validation_info,
+            _context: *mut core::ffi::c_void,
+        ) -> libc::c_int {
+            with_context(conn_ptr, |conn, context| {
+                let info = CertValidationInfo::from_ptr(validation_info);
+                let callback = context.cert_validation_callback.as_ref();
+                let future = callback.map_or(Ok(None), |c| c.validate_cert(conn, info));
+                AsyncCallback::trigger(future, conn)
+            })
+            .into()
+        }
+
+        let handler = Box::new(handler);
+        let context = unsafe {
+            // SAFETY: usage of context_mut is safe in the builder, because while
+            // it is being built, the Builder is the only reference to the config.
+            self.config.context_mut()
+        };
+        context.cert_validation_callback = Some(handler);
 
         unsafe {
             s2n_config_set_cert_validation_cb(
@@ -907,8 +988,10 @@ impl Builder {
             context: *mut ::libc::c_void,
             time_in_nanos: *mut u64,
         ) -> libc::c_int {
-            let context = &mut *(context as *mut Context);
-            if let Some(handler) = context.wall_clock.as_mut() {
+            // Cloned Configs share one context, so only take a shared
+            // reference: a `&mut` would be UB under concurrent handshakes.
+            let context = &*(context as *const Context);
+            if let Some(handler) = context.wall_clock.as_ref() {
                 if let Ok(nanos) = handler.get_time_since_epoch().as_nanos().try_into() {
                     *time_in_nanos = nanos;
                     return CallbackResult::Success.into();
@@ -950,8 +1033,10 @@ impl Builder {
             context: *mut ::libc::c_void,
             time_in_nanos: *mut u64,
         ) -> libc::c_int {
-            let context = &mut *(context as *mut Context);
-            if let Some(handler) = context.monotonic_clock.as_mut() {
+            // Cloned Configs share one context, so only take a shared
+            // reference: a `&mut` would be UB under concurrent handshakes.
+            let context = &*(context as *const Context);
+            if let Some(handler) = context.monotonic_clock.as_ref() {
                 if let Ok(nanos) = handler.get_time().as_nanos().try_into() {
                     *time_in_nanos = nanos;
                     return CallbackResult::Success.into();
@@ -1178,6 +1263,8 @@ pub(crate) struct Context {
     pub(crate) cert_authorities: Option<Box<dyn CertificateRequestCallback>>,
     #[cfg(feature = "unstable-crl")]
     pub(crate) cert_validation_callback_sync: Option<Box<dyn CertValidationCallbackSync>>,
+    #[cfg(feature = "unstable-crl")]
+    pub(crate) cert_validation_callback: Option<Box<dyn CertValidationCallback>>,
     #[cfg(feature = "unstable-events")]
     pub(crate) event_subscriber: Option<Box<dyn crate::events::EventSubscriber>>,
 }
@@ -1204,6 +1291,8 @@ impl Default for Context {
             cert_authorities: None,
             #[cfg(feature = "unstable-crl")]
             cert_validation_callback_sync: None,
+            #[cfg(feature = "unstable-crl")]
+            cert_validation_callback: None,
             #[cfg(feature = "unstable-events")]
             event_subscriber: None,
         }

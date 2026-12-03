@@ -281,7 +281,7 @@ int s2n_connection_free(struct s2n_connection *conn)
     POSIX_GUARD(s2n_stuffer_free(&conn->handshake.io));
     POSIX_GUARD(s2n_stuffer_free(&conn->post_handshake.in));
     s2n_x509_validator_wipe(&conn->x509_validator);
-    POSIX_GUARD_RESULT(s2n_async_offload_op_wipe(&conn->async_offload_op));
+    POSIX_GUARD_RESULT(s2n_async_offload_op_free(&conn->async_offload_op));
     POSIX_GUARD(s2n_client_hello_free_raw_message(&conn->client_hello));
     POSIX_GUARD(s2n_free(&conn->application_protocols_overridden));
     POSIX_GUARD(s2n_free(&conn->cookie));
@@ -324,6 +324,14 @@ int s2n_connection_set_config(struct s2n_connection *conn, struct s2n_config *co
      */
     struct s2n_x509_validator new_validator = { 0 };
 
+    /* Stage the hostname verification callback for the same reason as the
+     * validator. Both describe how the new config validates certificates, so an
+     * early return below must leave neither installed on the connection.
+     */
+    bool commit_verify_host_fn = false;
+    s2n_verify_host_fn verify_host_fn_to_commit = NULL;
+    void *data_for_verify_host_to_commit = NULL;
+
     if (config->disable_x509_validation) {
         POSIX_GUARD(s2n_x509_validator_init_no_x509_validation(&new_validator));
     } else {
@@ -335,12 +343,13 @@ int s2n_connection_set_config(struct s2n_connection *conn, struct s2n_config *co
         }
 
         if (!conn->verify_host_fn_overridden) {
+            commit_verify_host_fn = true;
             if (config->verify_host_fn != NULL) {
-                conn->verify_host_fn = config->verify_host_fn;
-                conn->data_for_verify_host = config->data_for_verify_host;
+                verify_host_fn_to_commit = config->verify_host_fn;
+                data_for_verify_host_to_commit = config->data_for_verify_host;
             } else {
-                conn->verify_host_fn = s2n_default_verify_host;
-                conn->data_for_verify_host = conn;
+                verify_host_fn_to_commit = s2n_default_verify_host;
+                data_for_verify_host_to_commit = conn;
             }
         }
 
@@ -353,11 +362,19 @@ int s2n_connection_set_config(struct s2n_connection *conn, struct s2n_config *co
         }
     }
 
-    /* New validator is fully initialized. Swap it in. */
-    s2n_x509_validator_wipe(&conn->x509_validator);
-    conn->x509_validator = new_validator;
+    /* Keep the new validator staged in a local until all fallible steps below
+     * succeed. Swapping it into conn before conn->config is committed would, on
+     * any early return, leave the connection validating against the new config's
+     * trust store while still referencing the old config.
+     */
+    DEFER_CLEANUP(struct s2n_x509_validator validator_to_commit = new_validator, s2n_x509_validator_wipe);
 
     conn->tickets_to_send = config->initial_tickets_to_send;
+
+    /* Apply the config-level maximum outgoing fragment length, if set. */
+    if (config->max_fragment_length > 0) {
+        POSIX_GUARD_RESULT(s2n_connection_set_max_fragment_length(conn, config->max_fragment_length));
+    }
 
     if (conn->psk_params.psk_list.len == 0 && !conn->psk_mode_overridden) {
         POSIX_GUARD(s2n_connection_set_psk_mode(conn, config->psk_mode));
@@ -403,6 +420,20 @@ int s2n_connection_set_config(struct s2n_connection *conn, struct s2n_config *co
     conn->request_ocsp_status = config->ocsp_status_requested_by_user;
     if (config->ocsp_status_requested_by_s2n && conn->mode == S2N_CLIENT) {
         conn->request_ocsp_status = true;
+    }
+
+    /* All fallible work has succeeded. Commit the validator, the hostname
+     * verification callback and the config together as the final, infallible
+     * step. Disarm the cleanup so the now-installed validator is not freed on
+     * return.
+     */
+    s2n_x509_validator_wipe(&conn->x509_validator);
+    conn->x509_validator = validator_to_commit;
+    ZERO_TO_DISABLE_DEFER_CLEANUP(validator_to_commit);
+
+    if (commit_verify_host_fn) {
+        conn->verify_host_fn = verify_host_fn_to_commit;
+        conn->data_for_verify_host = data_for_verify_host_to_commit;
     }
 
     conn->config = config;
@@ -477,7 +508,9 @@ int s2n_connection_free_handshake(struct s2n_connection *conn)
 
     /* Truncate buffers to save memory, we are done with the handshake */
     POSIX_GUARD(s2n_stuffer_resize(&conn->handshake.io, 0));
-    POSIX_GUARD(s2n_free(&conn->client_hello.raw_message));
+
+    /* Free client hello's raw message and nullifies all pointers that point to the raw message. */
+    POSIX_GUARD(s2n_client_hello_free_raw_message(&conn->client_hello));
 
     /* We can free extension data we no longer need */
     POSIX_GUARD(s2n_free(&conn->client_ticket));
@@ -552,7 +585,7 @@ int s2n_connection_wipe(struct s2n_connection *conn)
     POSIX_GUARD(s2n_stuffer_free(&conn->in));
 
     POSIX_GUARD_RESULT(s2n_psk_parameters_wipe(&conn->psk_params));
-    POSIX_GUARD_RESULT(s2n_async_offload_op_wipe(&conn->async_offload_op));
+    POSIX_GUARD_RESULT(s2n_async_offload_op_free(&conn->async_offload_op));
 
     /* Wipe the I/O-related info and restore the original socket if necessary */
     POSIX_GUARD(s2n_connection_wipe_io(conn));
@@ -906,6 +939,7 @@ int s2n_connection_set_write_fd(struct s2n_connection *conn, int wfd)
 
     POSIX_ENSURE_REF(conn);
     POSIX_GUARD(s2n_alloc(&ctx_mem, sizeof(struct s2n_socket_write_io_context)));
+    POSIX_GUARD(s2n_blob_zero(&ctx_mem));
 
     peer_socket_ctx = (struct s2n_socket_write_io_context *) (void *) ctx_mem.data;
     peer_socket_ctx->fd = wfd;
@@ -1185,6 +1219,9 @@ int s2n_set_server_name(struct s2n_connection *conn, const char *server_name)
     int len = strlen(server_name);
     S2N_ERROR_IF(len > S2N_MAX_SERVER_NAME, S2N_ERR_SERVER_NAME_TOO_LONG);
 
+    /* Clear the buffer first so that a shorter name fully replaces a longer one.
+     * Otherwise the tail of the previous name would remain. */
+    POSIX_CHECKED_MEMSET(&conn->server_name, 0, sizeof(conn->server_name));
     POSIX_CHECKED_MEMCPY(conn->server_name, server_name, len);
 
     return 0;
@@ -1397,6 +1434,7 @@ S2N_CLEANUP_RESULT s2n_connection_apply_error_blinding(struct s2n_connection **c
         case S2N_ERR_CIPHER_NOT_SUPPORTED:
         case S2N_ERR_PROTOCOL_VERSION_UNSUPPORTED:
         case S2N_ERR_CONFIG_NULL_BEFORE_CH_CALLBACK:
+        case S2N_ERR_MISSING_CLIENT_CERT:
             RESULT_GUARD(s2n_connection_set_closed(*conn));
             break;
         default:
@@ -1462,6 +1500,21 @@ int s2n_connection_prefer_throughput(struct s2n_connection *conn)
 int s2n_connection_prefer_low_latency(struct s2n_connection *conn)
 {
     POSIX_GUARD_RESULT(s2n_connection_set_max_fragment_length(conn, S2N_SMALL_FRAGMENT_LENGTH));
+    return S2N_SUCCESS;
+}
+
+int s2n_connection_get_max_fragment_length(struct s2n_connection *conn, uint16_t *max_fragment_length)
+{
+    POSIX_ENSURE_REF(conn);
+    POSIX_ENSURE_MUT(max_fragment_length);
+
+    /* With kTLS, the kernel fragments outgoing data instead of s2n-tls */
+    if (conn->ktls_send_enabled) {
+        *max_fragment_length = S2N_TLS_MAXIMUM_FRAGMENT_LENGTH;
+        return S2N_SUCCESS;
+    }
+
+    POSIX_GUARD_RESULT(s2n_record_max_write_payload_size(conn, max_fragment_length));
     return S2N_SUCCESS;
 }
 
@@ -1616,6 +1669,7 @@ int s2n_connection_get_peer_cert_chain(const struct s2n_connection *conn, struct
 
         struct s2n_blob mem = { 0 };
         POSIX_GUARD(s2n_alloc(&mem, sizeof(struct s2n_cert)));
+        POSIX_GUARD(s2n_blob_zero(&mem));
 
         struct s2n_cert *new_node = (struct s2n_cert *) (void *) mem.data;
         POSIX_ENSURE_REF(new_node);
@@ -1626,6 +1680,18 @@ int s2n_connection_get_peer_cert_chain(const struct s2n_connection *conn, struct
 
         POSIX_GUARD(s2n_alloc(&new_node->raw, cert_size));
         POSIX_CHECKED_MEMCPY(new_node->raw.data, cert_data, cert_size);
+
+        /* Populate the cert info for every cert, and the public key and key
+         * type for the leaf cert, matching s2n_cert_chain_and_key_load() */
+        POSIX_GUARD_RESULT(s2n_openssl_x509_get_cert_info(cert, &new_node->info));
+
+        if (cert_idx == 0) {
+            DEFER_CLEANUP(struct s2n_pkey public_key = { 0 }, s2n_pkey_free);
+            s2n_pkey_type pkey_type = S2N_PKEY_TYPE_UNKNOWN;
+            POSIX_GUARD_RESULT(s2n_pkey_from_x509(cert, &public_key, &pkey_type));
+            POSIX_ENSURE(pkey_type != S2N_PKEY_TYPE_UNKNOWN, S2N_ERR_CERT_TYPE_UNSUPPORTED);
+            POSIX_GUARD(s2n_cert_set_cert_type(new_node, pkey_type));
+        }
     }
 
     ZERO_TO_DISABLE_DEFER_CLEANUP(cert_chain);
@@ -1929,4 +1995,61 @@ s2n_mode s2n_connection_get_mode(struct s2n_connection *conn)
         return S2N_SERVER;
     }
     return conn->mode;
+}
+
+int s2n_conn_get_signature_public_key_type(struct s2n_connection *conn,
+        s2n_mode mode, char *output, uint32_t *output_size)
+{
+    POSIX_ENSURE_REF(conn);
+    POSIX_ENSURE_REF(output);
+    POSIX_ENSURE_REF(output_size);
+
+    const struct s2n_cert_info *cert_info = NULL;
+    struct s2n_cert_info peer_cert_info = { 0 };
+
+    bool requesting_own_cert = (mode == conn->mode);
+
+    if (requesting_own_cert) {
+        /* Return info about our own certificate */
+        POSIX_ENSURE_REF(conn->handshake_params.our_chain_and_key);
+        POSIX_ENSURE_REF(conn->handshake_params.our_chain_and_key->cert_chain);
+        POSIX_ENSURE_REF(conn->handshake_params.our_chain_and_key->cert_chain->head);
+        cert_info = &conn->handshake_params.our_chain_and_key->cert_chain->head->info;
+    } else {
+        /* Return info about the peer's certificate (validated during handshake) */
+        const struct s2n_x509_validator *validator = &conn->x509_validator;
+        POSIX_ENSURE(s2n_x509_validator_is_cert_chain_validated(validator), S2N_ERR_CERT_NOT_VALIDATED);
+
+        DEFER_CLEANUP(struct s2n_validated_cert_chain validated_cert_chain = { 0 },
+                s2n_x509_validator_validated_cert_chain_free);
+        POSIX_GUARD_RESULT(s2n_x509_validator_get_validated_cert_chain(validator, &validated_cert_chain));
+        STACK_OF(X509) *cert_chain_validated = validated_cert_chain.stack;
+        POSIX_ENSURE_REF(cert_chain_validated);
+
+        int cert_count = sk_X509_num(cert_chain_validated);
+        POSIX_ENSURE_GT(cert_count, 0);
+
+        /* Get the leaf certificate (first in chain) */
+        X509 *leaf_cert = sk_X509_value(cert_chain_validated, 0);
+        POSIX_ENSURE_REF(leaf_cert);
+
+        POSIX_GUARD_RESULT(s2n_openssl_x509_get_cert_info(leaf_cert, &peer_cert_info));
+        cert_info = &peer_cert_info;
+    }
+
+    POSIX_ENSURE_REF(cert_info);
+
+    uint32_t required_size = 0;
+    s2n_result format_result = s2n_cert_info_format_public_key_string(cert_info, output, *output_size, &required_size);
+
+    /* Always set the output_size to the required/written size */
+    *output_size = required_size;
+
+    /* Now check the result - this will return failure if buffer was too small */
+    if (s2n_result_is_error(format_result)) {
+        /* Propagate the error that was set by s2n_format_public_key_string */
+        POSIX_BAIL(s2n_errno);
+    }
+
+    return S2N_SUCCESS;
 }

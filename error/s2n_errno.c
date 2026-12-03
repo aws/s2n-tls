@@ -308,6 +308,8 @@ static const char *no_such_error = "Internal s2n error";
     ERR_ENTRY(S2N_ERR_TEST_ASSERTION, "Test assertion failed") \
     ERR_ENTRY(S2N_ERR_KTLS_RENEG, "kTLS does not support secure renegotiation") \
     ERR_ENTRY(S2N_ERR_KTLS_KEYUPDATE, "Received KeyUpdate from peer, but kernel does not support updating tls keys") \
+    ERR_ENTRY(S2N_ERR_BAD_FINISHED, "Finished verify_data did not match the expected value") \
+    ERR_ENTRY(S2N_ERR_BAD_PSK_BINDER, "PSK binder did not match the expected value") \
     ERR_ENTRY(S2N_ERR_KTLS_KEY_LIMIT, "Reached key encryption limit, but kernel does not support updating tls keys") \
     ERR_ENTRY(S2N_ERR_KTLS_SOCKOPT, "A call to sockopt failed when attempting to update the keys in the kernel") \
     ERR_ENTRY(S2N_ERR_UNEXPECTED_CERT_REQUEST, "Client forbids mutual authentication, but server requested a cert") \
@@ -494,13 +496,10 @@ int s2n_free_stacktrace(void)
     S2N_ERROR(S2N_ERR_UNIMPLEMENTED);
 }
 
+/* No-op on platforms without execinfo. */
 int s2n_calculate_stacktrace(void)
 {
-    if (!s_s2n_stack_traces_enabled) {
-        return S2N_SUCCESS;
-    }
-
-    S2N_ERROR(S2N_ERR_UNIMPLEMENTED);
+    return S2N_SUCCESS;
 }
 
 int s2n_get_stacktrace(struct s2n_stacktrace *trace)

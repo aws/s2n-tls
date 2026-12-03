@@ -1264,6 +1264,30 @@ S2N_API extern int s2n_config_send_max_fragment_length(struct s2n_config *config
 S2N_API extern int s2n_config_accept_max_fragment_length(struct s2n_config *config);
 
 /**
+ * Sets the maximum size of outgoing record payloads (the "fragment length") for all
+ * connections using this configuration.
+ *
+ * This is the config-level equivalent of `s2n_connection_prefer_throughput` and
+ * `s2n_connection_prefer_low_latency`, but accepts any fragment length rather
+ * than a fixed preset.
+ *
+ * `max_fragment_length` must be greater than 0 and no larger than the TLS maximum
+ * fragment length of 16384 (2^14) bytes.
+ *
+ * @note A TLS negotiated maximum fragment length (see `s2n_config_send_max_fragment_length`
+ * and `s2n_config_accept_max_fragment_length`) overrides this preference: the
+ * smaller of the two values is used for a connection.
+ *
+ * @note This setting only affects outgoing records. It does not limit the size
+ * of records received from the peer.
+ *
+ * @param config The configuration object being updated
+ * @param max_fragment_length The maximum outgoing fragment length, in bytes
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
+ */
+S2N_API extern int s2n_config_set_max_fragment_length(struct s2n_config *config, uint16_t max_fragment_length);
+
+/**
  * Sets the lifetime of the cached session state. The default value is 15 hours.
  *
  * @param config The configuration object being updated
@@ -1905,6 +1929,18 @@ S2N_API extern int s2n_connection_prefer_throughput(struct s2n_connection *conn)
  * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
  */
 S2N_API extern int s2n_connection_prefer_low_latency(struct s2n_connection *conn);
+
+/**
+ * Gets the maximum size of outgoing record payloads (the "fragment length") for the connection.
+ *
+ * If kTLS is enabled for sending, the kernel sizes records and the TLS maximum
+ * fragment length is returned.
+ *
+ * @param conn A pointer to the connection object.
+ * @param max_fragment_length The maximum outgoing fragment length, in bytes.
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
+ */
+S2N_API extern int s2n_connection_get_max_fragment_length(struct s2n_connection *conn, uint16_t *max_fragment_length);
 
 /**
  * Configure the connection to reduce potentially expensive calls to recv.
@@ -3041,6 +3077,9 @@ S2N_API int s2n_psk_set_hmac(struct s2n_psk *psk, s2n_psk_hmac hmac);
  * Note that a copy of `psk` is stored on the connection. The user is still responsible for freeing the 
  * memory associated with `psk`.
  *
+ * PSKs must be appended before the handshake chooses a PSK. If a PSK has already been chosen for
+ * the connection, this method fails with `S2N_ERR_INVALID_STATE`.
+ *
  * @param conn A pointer to the s2n_connection object that contains the list of PSKs supported.
  * @param psk A pointer to the `s2n_psk` object to be appended to the list of PSKs on the s2n connection.
  */
@@ -4101,6 +4140,27 @@ S2N_API int s2n_config_set_cert_authorities_from_trust_store(struct s2n_config *
  * Get the mode of this connection, client or server.
  */
 S2N_API s2n_mode s2n_connection_get_mode(struct s2n_connection *conn);
+
+/**
+ * Gets a string describing the public key algorithm and parameters of the
+ * leaf certificate for the specified connection mode.
+ *
+ * The returned string format depends on the key type:
+ * - RSA: "rsa2048", "rsa3072", "rsa4096", or "rsa<keysize>" for other sizes
+ * - ECDSA: "ecdsa_secp256r1", "ecdsa_secp384r1", "ecdsa_secp521r1"
+ * - ML-DSA: "mldsa44", "mldsa65", "mldsa87"
+ *
+ * @param conn A pointer to the s2n_connection object.
+ * @param mode S2N_SERVER for server certificate, S2N_CLIENT for client certificate.
+ * @param output Buffer to write the null-terminated result string.
+ * @param output_size On input, the size of the output buffer. On output, the
+ *                    number of bytes written (including null terminator), or
+ *                    the required size if the buffer is too small.
+ *
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure.
+ */
+S2N_API extern int s2n_conn_get_signature_public_key_type(struct s2n_connection *conn,
+        s2n_mode mode, char *output, uint32_t *output_size);
 
 #ifdef __cplusplus
 }
