@@ -27,6 +27,7 @@ bin/policy
 util-linux-*
 Python-*
 clang-*
+.cache/clangd/index
 fuzz_dependencies/*
 .vscode/
 .cargo/

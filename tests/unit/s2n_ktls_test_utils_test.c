@@ -24,8 +24,8 @@
 #define S2N_TEST_MSG_IOVLEN  5
 
 S2N_RESULT s2n_ktls_set_control_data(struct msghdr *msg, char *buf, size_t buf_size,
-        int cmsg_type, uint8_t record_type);
-S2N_RESULT s2n_ktls_get_control_data(struct msghdr *msg, int cmsg_type, uint8_t *record_type);
+        int cmsg_type, s2n_record_type record_type);
+S2N_RESULT s2n_ktls_get_control_data(struct msghdr *msg, int cmsg_type, s2n_record_type *record_type);
 
 int main(int argc, char **argv)
 {
@@ -341,7 +341,7 @@ int main(int argc, char **argv)
             EXPECT_EQUAL(bytes_read, to_send);
             /* confirm read data */
             EXPECT_BYTEARRAY_EQUAL(test_data, recv_buffer, to_send);
-            uint8_t recv_record_type = 0;
+            s2n_record_type recv_record_type = 0;
             EXPECT_OK(s2n_ktls_get_control_data(&recv_msg, S2N_TLS_GET_RECORD_TYPE, &recv_record_type));
             EXPECT_EQUAL(recv_record_type, test_record_type);
 
@@ -387,7 +387,7 @@ int main(int argc, char **argv)
             EXPECT_EQUAL(bytes_read, to_send);
             /* confirm read data */
             EXPECT_BYTEARRAY_EQUAL(test_data, recv_buffer, to_send);
-            uint8_t recv_record_type = 0;
+            s2n_record_type recv_record_type = 0;
             EXPECT_OK(s2n_ktls_get_control_data(&recv_msg, S2N_TLS_GET_RECORD_TYPE, &recv_record_type));
             EXPECT_EQUAL(recv_record_type, test_record_type);
 
@@ -437,7 +437,7 @@ int main(int argc, char **argv)
             EXPECT_EQUAL(bytes_read, to_recv);
             /* confirm read data */
             EXPECT_BYTEARRAY_EQUAL(test_data, recv_buffer, to_recv);
-            uint8_t recv_record_type_1 = 0;
+            s2n_record_type recv_record_type_1 = 0;
             EXPECT_OK(s2n_ktls_get_control_data(&recv_msg, S2N_TLS_GET_RECORD_TYPE, &recv_record_type_1));
             EXPECT_EQUAL(recv_record_type_1, test_record_type);
 
@@ -450,7 +450,7 @@ int main(int argc, char **argv)
             bytes_read = s2n_test_ktls_recvmsg_io_stuffer(client->recv_io_context, &recv_msg);
             EXPECT_EQUAL(bytes_read, remaining_len);
             /* confirm read data */
-            uint8_t recv_record_type_2 = 0;
+            s2n_record_type recv_record_type_2 = 0;
             EXPECT_OK(s2n_ktls_get_control_data(&recv_msg, S2N_TLS_GET_RECORD_TYPE, &recv_record_type_2));
             EXPECT_EQUAL(recv_record_type_2, test_record_type);
 
@@ -498,7 +498,7 @@ int main(int argc, char **argv)
             /* confirm read data: minimum of sent and requested (to_send) */
             EXPECT_EQUAL(bytes_read, to_send);
             EXPECT_BYTEARRAY_EQUAL(test_data, recv_buffer, to_send);
-            uint8_t recv_record_type = 0;
+            s2n_record_type recv_record_type = 0;
             EXPECT_OK(s2n_ktls_get_control_data(&recv_msg, S2N_TLS_GET_RECORD_TYPE, &recv_record_type));
             EXPECT_EQUAL(recv_record_type, test_record_type);
 
@@ -547,7 +547,7 @@ int main(int argc, char **argv)
             };
             ssize_t bytes_read = s2n_test_ktls_recvmsg_io_stuffer(client->recv_io_context, &recv_msg);
             EXPECT_EQUAL(bytes_read, to_recv);
-            uint8_t recv_record_type = 0;
+            s2n_record_type recv_record_type = 0;
             EXPECT_OK(s2n_ktls_get_control_data(&recv_msg, S2N_TLS_GET_RECORD_TYPE, &recv_record_type));
             EXPECT_EQUAL(recv_record_type, test_record_type);
 
@@ -606,7 +606,7 @@ int main(int argc, char **argv)
             /* only recv record_type_1 even though we request more data */
             ssize_t bytes_read = s2n_test_ktls_recvmsg_io_stuffer(client->recv_io_context, &recv_msg);
             EXPECT_EQUAL(bytes_read, to_send);
-            uint8_t recv_record_type_1 = 0;
+            s2n_record_type recv_record_type_1 = 0;
             EXPECT_OK(s2n_ktls_get_control_data(&recv_msg, S2N_TLS_GET_RECORD_TYPE, &recv_record_type_1));
             EXPECT_EQUAL(recv_record_type_1, record_type_1);
             total_recv += bytes_read;
@@ -614,7 +614,7 @@ int main(int argc, char **argv)
             recv_msg_iov.iov_base = recv_buffer + bytes_read;
             bytes_read = s2n_test_ktls_recvmsg_io_stuffer(client->recv_io_context, &recv_msg);
             EXPECT_EQUAL(bytes_read, to_send);
-            uint8_t recv_record_type_2 = 0;
+            s2n_record_type recv_record_type_2 = 0;
             EXPECT_OK(s2n_ktls_get_control_data(&recv_msg, S2N_TLS_GET_RECORD_TYPE, &recv_record_type_2));
             EXPECT_EQUAL(recv_record_type_2, record_type_2);
             total_recv += bytes_read;
