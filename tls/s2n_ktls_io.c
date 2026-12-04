@@ -99,6 +99,7 @@ static ssize_t s2n_ktls_default_sendmsg(void *io_context, const struct msghdr *m
     return sendmsg(fd, msg, 0);
 }
 
+/* NOLINTNEXTLINE(bugprone-easily-swappable-parameters) */
 S2N_RESULT s2n_ktls_set_control_data(struct msghdr *msg, char *buf, size_t buf_size,
         int cmsg_type, s2n_record_type record_type)
 {

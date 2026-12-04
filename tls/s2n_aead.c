@@ -21,6 +21,7 @@
 
 /* Derive the AAD for an AEAD mode cipher suite from the connection state, per
  * RFC 5246 section 6.2.3.3 */
+/* NOLINTNEXTLINE(bugprone-easily-swappable-parameters) */
 S2N_RESULT s2n_aead_aad_init(const struct s2n_connection *conn, uint8_t *sequence_number, s2n_record_type content_type, uint16_t record_length, struct s2n_blob *ad)
 {
     RESULT_ENSURE_REF(ad);

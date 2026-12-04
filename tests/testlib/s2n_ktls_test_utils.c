@@ -224,6 +224,7 @@ S2N_RESULT s2n_test_validate_data(struct s2n_test_ktls_io_stuffer *ktls_io,
 }
 
 S2N_RESULT s2n_test_validate_ancillary(struct s2n_test_ktls_io_stuffer *ktls_io,
+        /* NOLINTNEXTLINE(bugprone-easily-swappable-parameters) */
         s2n_record_type expected_record_type, uint16_t expected_len)
 {
     RESULT_ENSURE_REF(ktls_io);
