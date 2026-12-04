@@ -160,6 +160,7 @@
 
 /* The TLS record types we support https://www.iana.org/assignments/tls-parameters#tls-parameters-5 */
 typedef enum {
+    INVALID = 0,
     SSLv2_CLIENT_HELLO = 1,
     TLS_CHANGE_CIPHER_SPEC = 20,
     TLS_ALERT = 21,
