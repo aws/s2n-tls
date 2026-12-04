@@ -114,9 +114,12 @@ int main(int argc, char **argv)
     /* s2n_connection_new must not leak when any allocation fails */
     s2n_mode modes[] = { S2N_CLIENT, S2N_SERVER };
     for (size_t m = 0; m < s2n_array_len(modes); m++) {
-        /* Let libcrypto fill any one-time caches before counting */
+        /* Let libcrypto fill any one-time caches before counting.
+         * A successful s2n_connection_new must also leave s2n_errno unset. */
+        s2n_errno = S2N_ERR_OK;
         struct s2n_connection *warm_up = s2n_connection_new(modes[m]);
         EXPECT_NOT_NULL(warm_up);
+        EXPECT_EQUAL(s2n_errno, S2N_ERR_OK);
         EXPECT_SUCCESS(s2n_connection_free(warm_up));
 
         /* Fail each allocation in turn until the call no longer hits a failure */

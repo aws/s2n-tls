@@ -256,6 +256,9 @@ static uint8_t s2n_default_verify_host(const char *host_name, size_t len, void *
 S2N_CLEANUP_RESULT s2n_connection_ptr_free(struct s2n_connection **conn)
 {
     RESULT_ENSURE_REF(conn);
+    if (*conn == NULL) {
+        return S2N_RESULT_OK;
+    }
     RESULT_GUARD_POSIX(s2n_connection_free(*conn));
     *conn = NULL;
     return S2N_RESULT_OK;
