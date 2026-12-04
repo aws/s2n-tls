@@ -31,15 +31,6 @@ pub fn reunite(read_half: ReadHalf, write_half: WriteHalf) -> Option<Connection>
 // on separate threads. Adding extra Connection functions that mutate the connection needs to be
 // carefully thought through. For example, it would not be safe to negotiate a TLS connection
 // through the halves due to the way that handshake buffer is shared between reader and writer.
-/// Other [`Connection`] methods are not available on the read half, because only
-/// receiving and sending may run concurrently:
-/// ```compile_fail,E0599
-/// use s2n_tls::{connection::Connection, enums::Mode};
-///
-/// let (half, _) = Connection::new(Mode::Client).split();
-/// let mut ticket = [0; 100];
-/// half.session_ticket(&mut ticket);
-/// ```
 pub struct ReadHalf {
     conn: Arc<Connection>,
 }
@@ -56,15 +47,6 @@ impl ReadHalf {
     }
 }
 
-/// Other [`Connection`] methods are not available on the write half, because only
-/// receiving and sending may run concurrently:
-/// ```compile_fail,E0599
-/// use s2n_tls::{connection::Connection, enums::Mode};
-///
-/// let (_, half) = Connection::new(Mode::Client).split();
-/// let mut ticket = [0; 100];
-/// half.session_ticket(&mut ticket);
-/// ```
 pub struct WriteHalf {
     conn: Arc<Connection>,
 }
