@@ -352,7 +352,7 @@ impl metrique_writer::Entry for FrozenHandshakeRecord {
         // consumers compute an average latency per successful handshake instead
         // of only a sum.
         //
-        // Time-Limited Hack: A `Repeated` observation with zero occurences is 
+        // Time-Limited Hack: A `Repeated` observation with zero occurences is
         // explicitly documented as a valid observation, but some formatters reject
         // it. Fix upstream until downstream formatters are compliant.
         let handshakes = self.handshake_success_count;
