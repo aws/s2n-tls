@@ -351,21 +351,27 @@ impl metrique_writer::Entry for FrozenHandshakeRecord {
         // report the success count as the number of occurrences. That lets
         // consumers compute an average latency per successful handshake instead
         // of only a sum.
+        //
+        // Time-Limited Hack: A `Repeated` observation with zero occurences is
+        // explicitly documented as a valid observation, but some formatters reject
+        // it. Fix upstream until downstream formatters are compliant.
         let handshakes = self.handshake_success_count;
-        writer.value(
-            names::HANDSHAKE_DURATION_US,
-            &metrique_writer::Observation::Repeated {
-                total: self.handshake_duration_us as f64,
-                occurrences: handshakes,
-            },
-        );
-        writer.value(
-            names::HANDSHAKE_COMPUTE_US,
-            &metrique_writer::Observation::Repeated {
-                total: self.handshake_compute_us as f64,
-                occurrences: handshakes,
-            },
-        );
+        if handshakes > 0 {
+            writer.value(
+                names::HANDSHAKE_DURATION_US,
+                &metrique_writer::Observation::Repeated {
+                    total: self.handshake_duration_us as f64,
+                    occurrences: handshakes,
+                },
+            );
+            writer.value(
+                names::HANDSHAKE_COMPUTE_US,
+                &metrique_writer::Observation::Repeated {
+                    total: self.handshake_compute_us as f64,
+                    occurrences: handshakes,
+                },
+            );
+        }
         writer.value(
             names::SYNTHETIC_TRAFFIC_COUNT,
             &self.synthetic_traffic_count,
