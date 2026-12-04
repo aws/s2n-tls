@@ -437,6 +437,29 @@ int main(int argc, char **argv)
             EXPECT_SUCCESS(s2n_connection_free(server_conn));
         };
 
+        /* Test that s2n_client_key_share_extension.recv rejects an empty key exchange */
+        {
+            /* Client shares length 4, X25519 group, and an empty key_exchange vector */
+            uint8_t empty_key_exchange[] = { 0x00, 0x04, 0x00, 0x1D, 0x00, 0x00 };
+
+            struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER);
+            EXPECT_NOT_NULL(server_conn);
+            server_conn->actual_protocol_version = S2N_TLS13;
+
+            struct s2n_stuffer key_share_extension = { 0 };
+            EXPECT_SUCCESS(s2n_stuffer_alloc(&key_share_extension, sizeof(empty_key_exchange)));
+            EXPECT_SUCCESS(s2n_stuffer_write_bytes(&key_share_extension, empty_key_exchange,
+                    sizeof(empty_key_exchange)));
+
+            EXPECT_FAILURE_WITH_ERRNO(s2n_client_key_share_extension.recv(server_conn, &key_share_extension),
+                    S2N_ERR_BAD_MESSAGE);
+            EXPECT_EQUAL(server_conn->reader_alert_out, S2N_TLS_ALERT_DECODE_ERROR);
+            EXPECT_FALSE(IS_HELLO_RETRY_HANDSHAKE(server_conn));
+
+            EXPECT_SUCCESS(s2n_stuffer_free(&key_share_extension));
+            EXPECT_SUCCESS(s2n_connection_free(server_conn));
+        };
+
         /* Test that s2n_client_key_share_extension.recv can handle an empty keyshare list */
         {
             /* Just the uint16_t length as "0" */

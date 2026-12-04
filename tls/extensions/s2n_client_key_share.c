@@ -20,6 +20,7 @@
 #include "error/s2n_errno.h"
 #include "stuffer/s2n_stuffer.h"
 #include "tls/extensions/s2n_key_share.h"
+#include "tls/s2n_alerts.h"
 #include "tls/s2n_kem_preferences.h"
 #include "tls/s2n_security_policies.h"
 #include "tls/s2n_tls13.h"
@@ -41,8 +42,7 @@
  * This extension only modifies the connection's client ecc_evp_params. It does
  * not make any decisions about which set of params to use.
  *
- * The server will NOT alert when processing a client extension that violates the RFC.
- * So the server will accept:
+ * The server accepts the following RFC violations without alerting:
  * - Multiple key shares for the same named group. The server will accept the first
  *   key share for the group and ignore any duplicates.
  * - Key shares for named groups not in the client's supported_groups extension.
@@ -480,6 +480,11 @@ static int s2n_client_key_share_recv(struct s2n_connection *conn, struct s2n_stu
     while (s2n_stuffer_data_available(extension) > 0) {
         POSIX_GUARD(s2n_stuffer_read_uint16(extension, &named_group));
         POSIX_GUARD(s2n_stuffer_read_uint16(extension, &share_size));
+        /* RFC 9846 Section 4.3.8 requires key_exchange to contain at least one byte. */
+        if (share_size == 0) {
+            POSIX_GUARD(s2n_queue_reader_decode_error_alert(conn));
+            POSIX_BAIL(S2N_ERR_BAD_MESSAGE);
+        }
         POSIX_ENSURE(s2n_stuffer_data_available(extension) >= share_size, S2N_ERR_BAD_MESSAGE);
 
         POSIX_GUARD(s2n_blob_init(&key_share_blob,
