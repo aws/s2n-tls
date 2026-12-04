@@ -1299,6 +1299,79 @@ int main(int argc, char **argv)
             EXPECT_SUCCESS(s2n_stuffer_free(&extension));
         };
 
+        /* Receive an extension with data after the binder list */
+        for (size_t extra_bytes = 0; extra_bytes <= 3; extra_bytes++) {
+            const uint8_t identity = 0x12;
+            const uint8_t identity_bytes[] = { identity };
+            const uint8_t secret_bytes[] = "secret";
+            const uint8_t identities[] = {
+                0x00, 0x07,             /* identity list size */
+                0x00, 0x01,             /* identity size */
+                identity,               /* identity */
+                0x00, 0x00, 0x00, 0x00, /* ticket_age */
+            };
+            const uint8_t binder_list_header[] = {
+                0x00, SHA256_DIGEST_LENGTH + 1, /* binder list size */
+                SHA256_DIGEST_LENGTH,           /* binder size */
+            };
+
+            struct s2n_connection *conn = NULL;
+            EXPECT_NOT_NULL(conn = s2n_connection_new(S2N_SERVER));
+            EXPECT_OK(s2n_connection_set_psk_type(conn, S2N_PSK_TYPE_EXTERNAL));
+            conn->client_hello.extensions.count = 1;
+            conn->psk_params.psk_ke_mode = S2N_PSK_DHE_KE;
+            S2N_CBIT_SET(conn->extension_requests_received, psk_ke_mode_id);
+            S2N_CBIT_SET(conn->extension_requests_received, key_share_id);
+
+            struct s2n_psk *psk = NULL;
+            EXPECT_OK(s2n_array_pushback(&conn->psk_params.psk_list, (void **) &psk));
+            EXPECT_OK(s2n_psk_init(psk, S2N_PSK_TYPE_EXTERNAL));
+            EXPECT_SUCCESS(s2n_psk_set_identity(psk, identity_bytes, sizeof(identity_bytes)));
+            EXPECT_SUCCESS(s2n_psk_set_secret(psk, secret_bytes, sizeof(secret_bytes)));
+
+            /* Setup the ClientHello with a placeholder binder and the extra bytes */
+            const uint8_t extra_data[3] = { 0 };
+            const uint8_t binder_placeholder[SHA256_DIGEST_LENGTH] = { 0 };
+            struct s2n_stuffer *client_hello = &conn->handshake.io;
+            EXPECT_SUCCESS(s2n_stuffer_write_bytes(client_hello, client_hello_data, sizeof(client_hello_data)));
+            const uint32_t extension_start = s2n_stuffer_data_available(client_hello);
+            EXPECT_SUCCESS(s2n_stuffer_write_bytes(client_hello, identities, sizeof(identities)));
+            EXPECT_SUCCESS(s2n_stuffer_write_bytes(client_hello, binder_list_header, sizeof(binder_list_header)));
+            const uint32_t binder_start = s2n_stuffer_data_available(client_hello);
+            EXPECT_SUCCESS(s2n_stuffer_write_bytes(client_hello, binder_placeholder, sizeof(binder_placeholder)));
+            EXPECT_SUCCESS(s2n_stuffer_write_bytes(client_hello, extra_data, extra_bytes));
+
+            /* Calculate the binder over the ClientHello as truncated by the server.
+             * Any extra bytes after the binder list move the truncation point later.
+             */
+            const uint32_t binder_list_start = binder_start - 1 - sizeof(uint16_t);
+            struct s2n_blob truncated_client_hello = { 0 };
+            EXPECT_SUCCESS(s2n_blob_init(&truncated_client_hello, client_hello->blob.data,
+                    binder_list_start + extra_bytes));
+            uint8_t binder_hash_data[SHA256_DIGEST_LENGTH] = { 0 };
+            struct s2n_blob binder_hash = { 0 };
+            EXPECT_SUCCESS(s2n_blob_init(&binder_hash, binder_hash_data, sizeof(binder_hash_data)));
+            struct s2n_blob binder = { 0 };
+            EXPECT_SUCCESS(s2n_blob_init(&binder, client_hello->blob.data + binder_start, SHA256_DIGEST_LENGTH));
+            EXPECT_SUCCESS(s2n_psk_calculate_binder_hash(conn, psk->hmac_alg, &truncated_client_hello, &binder_hash));
+            EXPECT_SUCCESS(s2n_psk_calculate_binder(psk, &binder_hash, &binder));
+
+            /* Setup the extension */
+            DEFER_CLEANUP(struct s2n_stuffer extension = { 0 }, s2n_stuffer_free);
+            EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&extension, 0));
+            EXPECT_SUCCESS(s2n_stuffer_write_bytes(&extension, client_hello->blob.data + extension_start,
+                    s2n_stuffer_data_available(client_hello) - extension_start));
+
+            if (extra_bytes == 0) {
+                EXPECT_SUCCESS(s2n_client_psk_recv(conn, &extension));
+                EXPECT_EQUAL(conn->psk_params.chosen_psk, psk);
+            } else {
+                EXPECT_FAILURE_WITH_ERRNO(s2n_client_psk_recv(conn, &extension), S2N_ERR_BAD_MESSAGE);
+            }
+
+            EXPECT_SUCCESS(s2n_connection_free(conn));
+        };
+
         /* Receive a psk extension with no psk_ke_modes extension */
         {
             const uint8_t extension_data[] = { 0 };
