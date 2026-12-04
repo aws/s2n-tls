@@ -1160,8 +1160,9 @@ S2N_RESULT s2n_resume_decrypt_session(struct s2n_connection *conn, struct s2n_st
     RESULT_ENSURE_REF(from);
     RESULT_ENSURE_REF(conn->config);
 
-    /* This check and the per-ticket key (client auth type and server name) decide which tickets
-     * are accepted. The checks when issuing tickets only avoid issuing unusable tickets. */
+    /* The per-ticket key (client auth type and server name) and this check decide which tickets
+     * are accepted. The client is not verified again here: client auth tickets are only issued
+     * when s2n_resume_client_auth_ticket_allowed(). */
     s2n_cert_auth_type auth_type = S2N_CERT_AUTH_NONE;
     RESULT_GUARD_POSIX(s2n_connection_get_client_auth_type(conn, &auth_type));
     if (auth_type != S2N_CERT_AUTH_NONE) {
