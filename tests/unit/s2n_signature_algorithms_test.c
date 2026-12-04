@@ -17,6 +17,7 @@
 
 #include "api/s2n.h"
 #include "crypto/s2n_fips.h"
+#include "crypto/s2n_mldsa.h"
 #include "crypto/s2n_rsa_pss.h"
 #include "s2n_test.h"
 #include "testlib/s2n_testlib.h"
@@ -1282,6 +1283,128 @@ int main(int argc, char **argv)
                         S2N_ERR_NO_VALID_SIGNATURE_SCHEME);
             }
         };
+    };
+
+    /* Test: libcrypto may not support ML-DSA */
+    {
+        const struct s2n_signature_scheme *const mldsa_test_signature_schemes[] = {
+            &s2n_mldsa44,
+            &s2n_mldsa65,
+            &s2n_mldsa87,
+            &s2n_ecdsa_sha256,
+        };
+        const struct s2n_signature_preferences mldsa_test_preferences = {
+            .count = s2n_array_len(mldsa_test_signature_schemes),
+            .signature_schemes = mldsa_test_signature_schemes,
+        };
+        DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config);
+        struct s2n_security_policy test_security_policy = *s2n_fetch_default_config()->security_policy;
+        test_security_policy.signature_preferences = &mldsa_test_preferences;
+        config->security_policy = &test_security_policy;
+
+        /* Do not offer ML-DSA signature schemes if unsupported:
+         * s2n_signature_algorithms_supported_list_send + ML-DSA */
+        {
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+            conn->secure->cipher_suite = TLS13_CIPHER_SUITE;
+            conn->actual_protocol_version = S2N_TLS13;
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+
+            DEFER_CLEANUP(struct s2n_stuffer result = { 0 }, s2n_stuffer_free);
+            EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&result, 0));
+            EXPECT_OK(s2n_signature_algorithms_supported_list_send(conn, &result));
+
+            uint16_t size = 0;
+            EXPECT_SUCCESS(s2n_stuffer_read_uint16(&result, &size));
+            EXPECT_EQUAL(size, s2n_stuffer_data_available(&result));
+
+            size_t offered_mldsa = 0;
+            size_t offered_other = 0;
+            while (s2n_stuffer_data_available(&result) > 0) {
+                uint16_t iana = 0;
+                EXPECT_SUCCESS(s2n_stuffer_read_uint16(&result, &iana));
+                if (iana == s2n_mldsa44.iana_value || iana == s2n_mldsa65.iana_value
+                        || iana == s2n_mldsa87.iana_value) {
+                    offered_mldsa++;
+                } else {
+                    EXPECT_EQUAL(iana, s2n_ecdsa_sha256.iana_value);
+                    offered_other++;
+                }
+            }
+            EXPECT_EQUAL(offered_other, 1);
+            if (s2n_mldsa_is_supported()) {
+                EXPECT_EQUAL(offered_mldsa, 3);
+            } else {
+                EXPECT_EQUAL(offered_mldsa, 0);
+            }
+        };
+
+        /* Do not accept an ML-DSA signature scheme if unsupported:
+         * s2n_signature_algorithm_recv + ML-DSA */
+        {
+            const struct s2n_signature_scheme *mldsa_schemes[] = { &s2n_mldsa44, &s2n_mldsa65, &s2n_mldsa87 };
+            for (size_t i = 0; i < s2n_array_len(mldsa_schemes); i++) {
+                DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                        s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(conn);
+                conn->secure->cipher_suite = TLS13_CIPHER_SUITE;
+                conn->actual_protocol_version = S2N_TLS13;
+                EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+
+                DEFER_CLEANUP(struct s2n_stuffer input = { 0 }, s2n_stuffer_free);
+                EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&input, 0));
+                EXPECT_SUCCESS(s2n_stuffer_write_uint16(&input, mldsa_schemes[i]->iana_value));
+
+                if (s2n_mldsa_is_supported()) {
+                    EXPECT_OK(s2n_signature_algorithm_recv(conn, &input));
+                    EXPECT_EQUAL(conn->handshake_params.server_cert_sig_scheme, mldsa_schemes[i]);
+                } else {
+                    EXPECT_ERROR_WITH_ERRNO(s2n_signature_algorithm_recv(conn, &input),
+                            S2N_ERR_INVALID_SIGNATURE_SCHEME);
+                }
+            }
+        };
+    };
+
+    /* Test: do not offer signature schemes that the libcrypto does not recognize */
+    {
+        struct s2n_signature_scheme unrecognized_scheme = s2n_ecdsa_sha256;
+        unrecognized_scheme.libcrypto_nid = NID_undef;
+        unrecognized_scheme.iana_value = 0xFFFF;
+        const struct s2n_signature_scheme *const recognition_test_schemes[] = {
+            &unrecognized_scheme,
+            &s2n_ecdsa_sha256,
+        };
+        const struct s2n_signature_preferences recognition_test_preferences = {
+            .count = s2n_array_len(recognition_test_schemes),
+            .signature_schemes = recognition_test_schemes,
+        };
+        DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config);
+        struct s2n_security_policy recognition_test_policy = *s2n_fetch_default_config()->security_policy;
+        recognition_test_policy.signature_preferences = &recognition_test_preferences;
+        config->security_policy = &recognition_test_policy;
+
+        DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(conn);
+        conn->secure->cipher_suite = TLS13_CIPHER_SUITE;
+        conn->actual_protocol_version = S2N_TLS13;
+        EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+
+        DEFER_CLEANUP(struct s2n_stuffer result = { 0 }, s2n_stuffer_free);
+        EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&result, 0));
+        EXPECT_OK(s2n_signature_algorithms_supported_list_send(conn, &result));
+
+        uint16_t size = 0;
+        EXPECT_SUCCESS(s2n_stuffer_read_uint16(&result, &size));
+        EXPECT_EQUAL(size, sizeof(uint16_t));
+        uint16_t iana = 0;
+        EXPECT_SUCCESS(s2n_stuffer_read_uint16(&result, &iana));
+        EXPECT_EQUAL(iana, s2n_ecdsa_sha256.iana_value);
     };
 
     /* Self-Talk tests: default signature schemes */

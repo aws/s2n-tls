@@ -1964,6 +1964,18 @@ S2N_API extern int s2n_connection_prefer_throughput(struct s2n_connection *conn)
 S2N_API extern int s2n_connection_prefer_low_latency(struct s2n_connection *conn);
 
 /**
+ * Gets the maximum size of outgoing record payloads (the "fragment length") for the connection.
+ *
+ * If kTLS is enabled for sending, the kernel sizes records and the TLS maximum
+ * fragment length is returned.
+ *
+ * @param conn A pointer to the connection object.
+ * @param max_fragment_length The maximum outgoing fragment length, in bytes.
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
+ */
+S2N_API extern int s2n_connection_get_max_fragment_length(struct s2n_connection *conn, uint16_t *max_fragment_length);
+
+/**
  * Configure the connection to reduce potentially expensive calls to recv.
  *
  * If this setting is disabled, s2n-tls will call read twice for every TLS record,
@@ -3097,6 +3109,9 @@ S2N_API int s2n_psk_set_hmac(struct s2n_psk *psk, s2n_psk_hmac hmac);
  * If a PSK with a duplicate identity is found, an error is returned and the PSK is not added to the list.
  * Note that a copy of `psk` is stored on the connection. The user is still responsible for freeing the 
  * memory associated with `psk`.
+ *
+ * PSKs must be appended before the handshake chooses a PSK. If a PSK has already been chosen for
+ * the connection, this method fails with `S2N_ERR_INVALID_STATE`.
  *
  * @param conn A pointer to the s2n_connection object that contains the list of PSKs supported.
  * @param psk A pointer to the `s2n_psk` object to be appended to the list of PSKs on the s2n connection.

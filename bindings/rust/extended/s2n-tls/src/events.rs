@@ -31,8 +31,16 @@ impl<'a> HandshakeEvent<'a> {
     }
 
     /// Handshake duration, which includes network latency and waiting for the peer.
+    ///
+    /// Returns zero if the end timestamp is earlier than the start timestamp. We
+    /// use a monotonic clock so this _shouldn't_ happen, but we have seen this
+    /// behavior in the wild.
     pub fn duration(&self) -> Duration {
-        Duration::from_nanos(self.0.handshake_end_ns - self.0.handshake_start_ns)
+        Duration::from_nanos(
+            self.0
+                .handshake_end_ns
+                .saturating_sub(self.0.handshake_start_ns),
+        )
     }
 
     /// Handshake time, which is just the amount of time synchronously spent in s2n_negotiate.
@@ -567,5 +575,24 @@ mod tests {
         }
 
         Ok(())
+    }
+
+    /// The monotonic clock can step backwards on a misbehaving host, so
+    /// duration() must not panic when the end timestamp precedes the start.
+    #[test]
+    fn duration_saturates_if_clock_steps_backwards() {
+        // SAFETY: s2n_event_handshake only contains integers and pointers,
+        // for which all-zero is a valid value.
+        let mut raw: s2n_tls_sys::s2n_event_handshake = unsafe { std::mem::zeroed() };
+
+        raw.handshake_start_ns = 2_000;
+        raw.handshake_end_ns = 1_000;
+        assert_eq!(HandshakeEvent::new(&raw).duration(), Duration::ZERO);
+
+        raw.handshake_end_ns = 3_500;
+        assert_eq!(
+            HandshakeEvent::new(&raw).duration(),
+            Duration::from_nanos(1_500)
+        );
     }
 }
