@@ -1556,6 +1556,8 @@ int main(int argc, char **argv)
         /* Set a resumption psk */
         DEFER_CLEANUP(struct s2n_stuffer psk_identity = { 0 }, s2n_stuffer_free);
         EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&psk_identity, 0));
+        /* Clients default to optional client auth; tickets are only issued without client auth */
+        EXPECT_SUCCESS(s2n_connection_set_client_auth_type(client_conn, S2N_CERT_AUTH_NONE));
         EXPECT_OK(s2n_setup_encrypted_ticket(client_conn, &psk_identity));
         struct s2n_offered_psk_list identity_list = { .conn = client_conn };
         EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&identity_list.wire_data, 0));
