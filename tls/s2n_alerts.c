@@ -328,7 +328,7 @@ int s2n_process_alert_fragment(struct s2n_connection *conn)
     return 0;
 }
 
-static S2N_RESULT s2n_queue_reader_alert(struct s2n_connection *conn, s2n_tls_alert_code code)
+S2N_RESULT s2n_queue_reader_alert(struct s2n_connection *conn, s2n_tls_alert_code code)
 {
     RESULT_ENSURE_REF(conn);
     if (!conn->reader_alert_out) {
