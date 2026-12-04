@@ -17,6 +17,7 @@
 
 #ifndef _WIN32
     #include "api/unstable/ktls.h"
+    #include "utils/s2n_socket.h"
 #endif
 #include "crypto/s2n_hash.h"
 #include "s2n_test.h"
@@ -644,6 +645,48 @@ int main(int argc, char **argv)
         EXPECT_NULL(conn->recv_io_context);
 
         EXPECT_SUCCESS(s2n_connection_free(conn));
+    };
+
+    /* s2n_connection_wipe only restores the read socket options for managed recv I/O */
+    {
+        static const int INVALID_FD = -1;
+
+        /* Managed corked send I/O with an application-owned recv context */
+        {
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+
+            EXPECT_SUCCESS(s2n_connection_set_write_fd(conn, INVALID_FD));
+            EXPECT_SUCCESS(s2n_connection_use_corked_io(conn));
+            EXPECT_TRUE(s2n_connection_is_managed_corked(conn));
+
+            struct s2n_socket_read_io_context app_ctx = { .fd = INVALID_FD, .original_rcvlowat_is_set = 1 };
+            EXPECT_SUCCESS(s2n_connection_set_recv_cb(conn, s2n_noop_recv_cb));
+            EXPECT_SUCCESS(s2n_connection_set_recv_ctx(conn, &app_ctx));
+
+            EXPECT_SUCCESS(s2n_connection_wipe(conn));
+            EXPECT_TRUE(app_ctx.original_rcvlowat_is_set);
+        };
+
+        /* Managed corked send I/O with managed recv I/O */
+        {
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+
+            EXPECT_SUCCESS(s2n_connection_set_fd(conn, INVALID_FD));
+            EXPECT_SUCCESS(s2n_connection_use_corked_io(conn));
+            EXPECT_TRUE(s2n_connection_is_managed_corked(conn));
+            EXPECT_TRUE(conn->managed_recv_io);
+
+            struct s2n_socket_read_io_context *recv_ctx = conn->recv_io_context;
+            EXPECT_NOT_NULL(recv_ctx);
+            EXPECT_TRUE(recv_ctx->original_rcvlowat_is_set);
+
+            EXPECT_SUCCESS(s2n_connection_wipe(conn));
+            EXPECT_NULL(conn->recv_io_context);
+        };
     };
 #endif
 
