@@ -578,6 +578,8 @@ S2N_RESULT s2n_deserialize_resumption_state(struct s2n_connection *conn,
     } else {
         RESULT_BAIL(S2N_ERR_INVALID_SERIALIZED_SESSION_STATE);
     }
+
+    RESULT_GUARD(s2n_resume_client_auth_state_check(conn));
     return S2N_RESULT_OK;
 }
 
@@ -1237,8 +1239,17 @@ S2N_RESULT s2n_resume_decrypt_session(struct s2n_connection *conn, struct s2n_st
     RESULT_ENSURE_GTE(s2n_stuffer_data_available(ticket), S2N_TLS_GCM_TAG_LEN);
     ticket->write_cursor -= S2N_TLS_GCM_TAG_LEN;
 
-    if (auth_type != S2N_CERT_AUTH_NONE) {
-        /* Tickets with client auth are TLS1.3 only, so the state must be one resumption PSK */
+    return S2N_RESULT_OK;
+}
+
+/* Tickets with client auth are TLS1.3 only, so the applied state must be one resumption PSK */
+S2N_RESULT s2n_resume_client_auth_state_check(struct s2n_connection *conn)
+{
+    RESULT_ENSURE_REF(conn);
+
+    s2n_cert_auth_type auth_type = S2N_CERT_AUTH_NONE;
+    RESULT_GUARD_POSIX(s2n_connection_get_client_auth_type(conn, &auth_type));
+    if (conn->mode == S2N_SERVER && auth_type != S2N_CERT_AUTH_NONE) {
         RESULT_ENSURE(conn->psk_params.type == S2N_PSK_TYPE_RESUMPTION, S2N_ERR_INVALID_SESSION_TICKET);
         RESULT_ENSURE(conn->psk_params.psk_list.len == 1, S2N_ERR_INVALID_SESSION_TICKET);
     }

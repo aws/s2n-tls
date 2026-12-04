@@ -86,6 +86,7 @@ static S2N_RESULT s2n_test_decrypt_tls13_ticket(struct s2n_config *config, struc
     RESULT_GUARD_POSIX(s2n_stuffer_growable_alloc(&copy, 0));
     RESULT_GUARD_POSIX(s2n_stuffer_copy(ticket, &copy, s2n_stuffer_data_available(ticket)));
     RESULT_GUARD(s2n_resume_decrypt_session(conn, &copy));
+    RESULT_GUARD(s2n_deserialize_resumption_state(conn, &copy.blob, &copy));
 
     RESULT_ENSURE_EQ(conn->psk_params.psk_list.len, 1);
     struct s2n_psk *psk = NULL;
