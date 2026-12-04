@@ -219,7 +219,7 @@ static int s2n_connection_wipe_io(struct s2n_connection *conn)
     return 0;
 }
 
-static uint8_t s2n_default_verify_host(const char *host_name, size_t len, void *data)
+uint8_t s2n_default_verify_host(const char *host_name, size_t len, void *data)
 {
     /* if present, match server_name of the connection using rules
      * outlined in RFC6125 6.4. */
