@@ -489,6 +489,9 @@ uint8_t unsafe_verify_host(const char *host_name, size_t host_name_len, void *da
 
     if (host_name_len > 2 && host_name[0] == '*' && host_name[1] == '.') {
         char *suffix = strstr(verify_data->trusted_host, ".");
+        if (suffix == NULL) {
+            return 0;
+        }
         return (uint8_t) (strcasecmp(suffix, host_name + 1) == 0);
     }
 
