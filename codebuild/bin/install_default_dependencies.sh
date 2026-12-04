@@ -82,6 +82,9 @@ if [[ "$S2N_LIBCRYPTO" == "awslc-fips-2024" && ! -d "$AWSLC_FIPS_2024_INSTALL_DI
     codebuild/bin/install_awslc_fips_2024.sh "$(mktemp -d)" "$AWSLC_FIPS_2024_INSTALL_DIR" "2024" > /dev/null ;
 fi
 
+if [[ "$S2N_LIBCRYPTO" == "awslc-fips-2025" && ! -d "$AWSLC_FIPS_2025_INSTALL_DIR" ]]; then
+    codebuild/bin/install_awslc_fips_2025.sh "$(mktemp -d)" "$AWSLC_FIPS_2025_INSTALL_DIR" > /dev/null ;
+fi
 if [[ "$TESTS" == "integrationv2" || "$TESTS" == "ALL" ]]; then
     # Install tox
     if [[ "$DISTRO" == "ubuntu" ]]; then

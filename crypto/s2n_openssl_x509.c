@@ -144,10 +144,10 @@ S2N_RESULT s2n_openssl_x509_get_cert_info(X509 *cert, struct s2n_cert_info *info
 #if S2N_LIBCRYPTO_SUPPORTS_MLDSA
     } else if (EVP_PKEY_base_id(pubkey) == EVP_PKEY_PQDSA) {
         /* EVP_PKEY_base_id() returns the generic EVP_PKEY_PQDSA for all ML-DSA
-         * variants. Use EVP_PKEY_pqdsa_get_type() to get the specific
-         * parameter-set NID (NID_MLDSA44, NID_MLDSA65, or NID_MLDSA87).
+         * variants. Get the specific parameter-set NID (NID_MLDSA44, NID_MLDSA65,
+         * or NID_MLDSA87).
          */
-        info->public_key_nid = EVP_PKEY_pqdsa_get_type(pubkey);
+        RESULT_GUARD(s2n_mldsa_get_nid(pubkey, &info->public_key_nid));
 #endif
     } else {
         info->public_key_nid = EVP_PKEY_id(pubkey);

@@ -56,7 +56,7 @@ serde_json = "1"
 # s2n_tls_extension_type enum (u32 vs i32), so it can't compile on Windows.
 [target.'cfg(not(target_os = "windows"))'.dev-dependencies]
 # This should be the latest version of metrics subscriber available on crates.io
-old-metrics-subscriber = { package = "s2n-tls-metrics-subscriber", version = "0.0.5" }
+old-metrics-subscriber = { package = "s2n-tls-metrics-subscriber", version = "0.0.7" }
 
 # BoringSSL is provided by the `btls` crate; see the note in
 # tls-harness/Cargo.toml for why it is used instead of `boring`.
