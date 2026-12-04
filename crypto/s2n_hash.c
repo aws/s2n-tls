@@ -412,7 +412,8 @@ int s2n_hash_reset(struct s2n_hash_state *state)
 
 int s2n_hash_free(struct s2n_hash_state *state)
 {
-    if (state == NULL) {
+    /* A state that s2n_hash_new never set up owns nothing */
+    if (state == NULL || state->hash_impl == NULL) {
         return S2N_SUCCESS;
     }
 
