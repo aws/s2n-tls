@@ -230,7 +230,7 @@ int s2n_str_hex_to_bytes(const unsigned char *hex, uint8_t *out_bytes, uint32_t 
             return S2N_FAILURE;
         }
 
-        if (max_out_bytes_len < i) {
+        if (i >= max_out_bytes_len) {
             fprintf(stderr, "Insufficient memory for bytes buffer, try increasing the allocation size\n");
             return S2N_FAILURE;
         }
