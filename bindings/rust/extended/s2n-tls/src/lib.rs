@@ -40,5 +40,8 @@ pub(crate) mod utilities;
 
 pub use s2n_tls_sys as ffi;
 
+/// The version of this crate.
+pub const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 #[cfg(any(feature = "unstable-testing", test))]
 pub mod testing;
