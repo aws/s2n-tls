@@ -21,6 +21,7 @@
 #include "api/unstable/events.h"
 #include "crypto/s2n_certificate.h"
 #include "crypto/s2n_dhe.h"
+#include "tls/s2n_client_session_store.h"
 #include "tls/s2n_crl.h"
 #include "tls/s2n_key_update.h"
 #include "tls/s2n_psk.h"
@@ -206,6 +207,12 @@ struct s2n_config {
 
     s2n_session_ticket_fn session_ticket_cb;
     void *session_ticket_ctx;
+    s2n_take_session_fn take_session_cb;
+    void *take_session_ctx;
+    s2n_set_kx_hint_fn set_kx_hint_cb;
+    void *set_kx_hint_ctx;
+    s2n_store_kx_hint_fn store_kx_hint_cb;
+    void *store_kx_hint_ctx;
 
     s2n_cert_request_callback cert_request_cb;
     void *cert_request_cb_ctx;

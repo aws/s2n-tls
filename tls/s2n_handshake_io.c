@@ -1775,6 +1775,8 @@ int s2n_negotiate(struct s2n_connection *conn, s2n_blocked_status *blocked)
     conn->handshake_event.handshake_time_ns += negotiate_end - negotiate_start;
 
     if (result == S2N_SUCCESS) {
+        POSIX_GUARD_RESULT(s2n_client_session_store_on_handshake_complete(conn));
+
         conn->handshake_event.handshake_end_ns = negotiate_end;
         POSIX_GUARD_RESULT(s2n_event_handshake_populate(conn, &conn->handshake_event));
         POSIX_GUARD_RESULT(s2n_event_handshake_send(conn, &conn->handshake_event));
