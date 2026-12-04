@@ -170,7 +170,7 @@ S2N_RESULT s2n_record_min_write_payload_size(struct s2n_connection *conn, uint16
  * TLS 1.3 records treat the record header protocol as an "opaque" value pinned
  * to TLS 1.2 (0x0303)
  */
-S2N_RESULT s2n_record_protocol_version(struct s2n_connection *conn, uint8_t record_type, uint16_t *out)
+S2N_RESULT s2n_record_protocol_version(struct s2n_connection *conn, s2n_record_type record_type, uint16_t *out)
 {
     uint8_t record_protocol_version = conn->actual_protocol_version;
 
@@ -361,7 +361,7 @@ static S2N_RESULT s2n_record_write_mac(struct s2n_connection *conn, struct s2n_b
     return S2N_RESULT_OK;
 }
 
-int s2n_record_writev(struct s2n_connection *conn, uint8_t content_type, const struct iovec *in, int in_count, size_t offs, size_t to_write)
+int s2n_record_writev(struct s2n_connection *conn, s2n_record_type content_type, const struct iovec *in, int in_count, size_t offs, size_t to_write)
 {
     if (conn->ktls_send_enabled) {
         return s2n_ktls_record_writev(conn, content_type, in, in_count, offs, to_write);
@@ -459,7 +459,7 @@ int s2n_record_writev(struct s2n_connection *conn, uint8_t content_type, const s
     POSIX_GUARD(s2n_stuffer_init(&record_stuffer, &record_blob));
 
     /* Now that we know the length, start writing the record */
-    uint8_t record_type = RECORD_TYPE(is_tls13_record, content_type);
+    s2n_record_type record_type = RECORD_TYPE(is_tls13_record, content_type);
     POSIX_GUARD(s2n_stuffer_write_uint8(&record_stuffer, record_type));
     uint16_t wire_protocol_version = 0;
     POSIX_GUARD_RESULT(s2n_record_protocol_version(conn, record_type, &wire_protocol_version));
@@ -646,7 +646,7 @@ int s2n_record_writev(struct s2n_connection *conn, uint8_t content_type, const s
     return data_bytes_to_take;
 }
 
-S2N_RESULT s2n_record_write(struct s2n_connection *conn, uint8_t content_type, struct s2n_blob *in)
+S2N_RESULT s2n_record_write(struct s2n_connection *conn, s2n_record_type content_type, struct s2n_blob *in)
 {
     struct iovec iov;
     iov.iov_base = in->data;

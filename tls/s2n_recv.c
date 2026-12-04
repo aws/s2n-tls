@@ -89,7 +89,7 @@ static S2N_RESULT s2n_recv_buffer_in(struct s2n_connection *conn, size_t min_siz
  * An S2N_SUCCESS return from this method means that a full record is available
  * in plaintext in conn->in.
  */
-int s2n_read_full_record(struct s2n_connection *conn, uint8_t *record_type, int *isSSLv2)
+int s2n_read_full_record(struct s2n_connection *conn, s2n_record_type *record_type, int *isSSLv2)
 {
     *isSSLv2 = 0;
 
@@ -202,7 +202,7 @@ ssize_t s2n_recv_impl(struct s2n_connection *conn, void *buf, ssize_t size_signe
 
     while (size && s2n_connection_check_io_status(conn, S2N_IO_READABLE)) {
         int isSSLv2 = 0;
-        uint8_t record_type = 0;
+        s2n_record_type record_type = 0;
         int r = s2n_read_full_record(conn, &record_type, &isSSLv2);
         if (r < 0) {
             /* Don't propagate the error if we already read some bytes. */
