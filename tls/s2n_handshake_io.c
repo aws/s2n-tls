@@ -41,7 +41,7 @@
 
 /* clang-format off */
 struct s2n_handshake_action {
-    uint8_t record_type;
+    s2n_record_type record_type;
     uint8_t message_type;
     char writer;                /* 'S' or 'C' for server or client, 'B' for both */
     int (*handler[2]) (struct s2n_connection * conn);
