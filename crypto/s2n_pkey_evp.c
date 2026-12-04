@@ -188,6 +188,7 @@ int s2n_pkey_evp_sign(const struct s2n_pkey *priv, s2n_signature_algorithm sig_a
 {
     POSIX_ENSURE_REF(priv);
     POSIX_ENSURE_REF(hash_state);
+    POSIX_GUARD_RESULT(s2n_pkey_evp_validate_sig_alg(priv, sig_alg));
 
     DEFER_CLEANUP(EVP_PKEY_CTX *pctx = s2n_evp_pkey_ctx_new(priv->pkey, hash_state->alg), EVP_PKEY_CTX_free_pointer);
     POSIX_ENSURE_REF(pctx);
