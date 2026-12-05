@@ -23,6 +23,7 @@
 #include "tls/s2n_kem_preferences.h"
 #include "tls/s2n_security_policies.h"
 #include "tls/s2n_tls13.h"
+#include "utils/s2n_events.h"
 #include "utils/s2n_safety.h"
 
 /**
@@ -487,6 +488,12 @@ static int s2n_client_key_share_recv(struct s2n_connection *conn, struct s2n_stu
         POSIX_GUARD(s2n_stuffer_init(&key_share, &key_share_blob));
         POSIX_GUARD(s2n_stuffer_skip_write(&key_share, share_size));
         keyshare_count++;
+
+        /* The second ClientHello replaces the first, so only the first one lists
+         * every key share that the client offered. */
+        if (!s2n_is_hello_retry_handshake(conn)) {
+            POSIX_GUARD_RESULT(s2n_event_handshake_record_key_share(&conn->handshake_event, named_group));
+        }
 
         /* Try to parse the share as ECC, then as PQ; will ignore
          * shares for unrecognized groups. */

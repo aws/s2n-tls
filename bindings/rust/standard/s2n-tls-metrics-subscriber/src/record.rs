@@ -112,6 +112,11 @@ pub(crate) struct HandshakeRecordInProgress {
     supported_groups: Counter<GROUP_COUNT, Group>,
     supported_signatures: Counter<SIGNATURE_COUNT, Signature>,
 
+    /// groups of the key shares in the client's first ClientHello
+    key_share_groups: Counter<GROUP_COUNT, Group>,
+    /// handshakes where the client sent more key shares than s2n-tls records
+    key_share_overflow: AtomicU64,
+
     // chain counters will increment for both the ICA and the CA
     server_leaf_cert_key: Counter<CERT_KEY_COUNT, CertKeyType>,
     server_leaf_cert_sig: Counter<CERT_SIG_COUNT, CertSignatureAlgorithm>,
@@ -188,6 +193,8 @@ impl HandshakeRecordInProgress {
             supported_ciphers: Counter::new(),
             supported_protocols: Counter::new(),
             supported_signatures: Counter::new(),
+            key_share_groups: Counter::new(),
+            key_share_overflow: Default::default(),
 
             server_leaf_cert_key: Counter::new(),
             server_leaf_cert_sig: Counter::new(),
@@ -303,6 +310,16 @@ impl HandshakeRecordInProgress {
         }
         if let Some(sig) = negotiated.signature {
             self.negotiated_signatures.increment(&sig);
+        }
+
+        // The ClientHello on the connection is replaced by the second ClientHello
+        // after an HRR, so the first ClientHello's key shares come from the event.
+        event.client_key_shares().iter().for_each(|group| {
+            self.key_share_groups
+                .increment(&Group(s2n_codec::zerocopy::U16::new(*group)))
+        });
+        if event.client_key_shares_overflow() {
+            self.key_share_overflow.fetch_add(1, Ordering::Relaxed);
         }
 
         // An HRR costs an additional round trip, so it's tracked separately from
@@ -539,6 +556,8 @@ impl HandshakeRecordInProgress {
             supported_ciphers: self.supported_ciphers.freeze(),
             supported_groups: self.supported_groups.freeze(),
             supported_signatures: self.supported_signatures.freeze(),
+            key_share_groups: self.key_share_groups.freeze(),
+            key_share_overflow: self.key_share_overflow.load(Ordering::Relaxed),
 
             server_leaf_cert_key: self.server_leaf_cert_key.freeze(),
             server_leaf_cert_sig: self.server_leaf_cert_sig.freeze(),
@@ -632,6 +651,39 @@ mod tests {
         let record = &records[0].as_schema().handshake;
         assert_eq!(record.handshake_success_count, 1);
         assert_eq!(record.hello_retry_request_count, 0);
+    }
+
+    /// The key shares come from the client's first ClientHello, which is no longer
+    /// available on the connection after a HelloRetryRequest.
+    #[test]
+    fn record_contents_key_share_groups() {
+        // the server strongly prefers secp384r1, but the client only key shares
+        // secp256r1. The second ClientHello contains only a secp384r1 key share,
+        // which must not be counted.
+        let hrr_endpoint = TestEndpoint::with_server_policy(&STRONGLY_PREFERRED_GROUPS_POLICY);
+        hrr_endpoint.client_handshake(&P256_PREFERRING_POLICY);
+        hrr_endpoint.subscriber.finish_record();
+
+        let records = hrr_endpoint.sink.records.lock().unwrap();
+        let record = &records[0].as_schema().handshake;
+        assert_eq!(record.hello_retry_request_count, 1);
+        assert_eq!(record.key_share_groups.get(&Group::secp256r1), 1);
+        assert_eq!(record.key_share_groups.get(&Group::secp384r1), 0);
+        assert_eq!(record.key_share_groups.total(), 1);
+        assert_eq!(record.key_share_overflow, 0);
+        drop(records);
+
+        // without an HRR, the negotiated group is one of the key shares
+        let endpoint = TestEndpoint::with_server_policy(&STRONGLY_PREFERRED_GROUPS_POLICY);
+        endpoint.client_handshake(&STRONGLY_PREFERRED_GROUPS_POLICY);
+        endpoint.subscriber.finish_record();
+
+        let records = endpoint.sink.records.lock().unwrap();
+        let record = &records[0].as_schema().handshake;
+        assert_eq!(record.hello_retry_request_count, 0);
+        let (_, negotiated, _) = record.negotiated_groups.iter_non_zero().next().unwrap();
+        assert_eq!(record.key_share_groups.get(&negotiated), 1);
+        assert_eq!(record.key_share_overflow, 0);
     }
 
     #[test]
