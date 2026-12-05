@@ -275,8 +275,19 @@ int main(int argc, char **argv)
                 hash_state_new(sign_hash, random_msg);
                 hash_state_new(verify_hash, random_msg);
 
-                EXPECT_SUCCESS(rsa_public_key_as_pss.sign(rsa_pss_cert_chain->private_key, S2N_SIGNATURE_RSA_PSS_RSAE,
+                /* An RSA typed private key with the same key material as the RSA_PSS private key */
+                EVP_PKEY *rsa_typed_evp_key = EVP_PKEY_new();
+                EXPECT_NOT_NULL(rsa_typed_evp_key);
+                RSA *private_rsa_key_copy = EVP_PKEY_get1_RSA(rsa_pss_cert_chain->private_key->pkey);
+                EXPECT_NOT_NULL(private_rsa_key_copy);
+                EXPECT_EQUAL(EVP_PKEY_set1_RSA(rsa_typed_evp_key, private_rsa_key_copy), 1);
+                RSA_free(private_rsa_key_copy);
+                struct s2n_pkey rsa_typed_private_key = *rsa_pss_cert_chain->private_key;
+                rsa_typed_private_key.pkey = rsa_typed_evp_key;
+
+                EXPECT_SUCCESS(rsa_public_key_as_pss.sign(&rsa_typed_private_key, S2N_SIGNATURE_RSA_PSS_RSAE,
                         &sign_hash, &result));
+                EVP_PKEY_free(rsa_typed_evp_key);
                 EXPECT_SUCCESS(rsa_pss_public_key.verify(&rsa_pss_public_key, S2N_SIGNATURE_RSA_PSS_PSS,
                         &verify_hash, &result));
             };

@@ -19,6 +19,8 @@
 #include "crypto/s2n_dhe.h"
 #include "crypto/s2n_openssl.h"
 #include "s2n_test.h"
+#include "stuffer/s2n_stuffer.h"
+#include "testlib/s2n_testlib.h"
 
 /* The custom libcrypto allocator signature below matches OpenSSL 1.1.0+ and AWS-LC */
 #if S2N_OPENSSL_VERSION_AT_LEAST(1, 1, 0) && !defined(OPENSSL_IS_BORINGSSL) && !defined(LIBRESSL_VERSION_NUMBER)
@@ -112,6 +114,41 @@ int main(int argc, char **argv)
         EXPECT_EQUAL(live_allocations, live_before);
     }
     EXPECT_TRUE(succeeded);
+
+    /* s2n_dh_compute_shared_secret_as_client must not leak when writing the public key fails */
+    {
+        char dhparams_pem[S2N_MAX_TEST_PEM_SIZE] = { 0 };
+        EXPECT_SUCCESS(s2n_read_test_pem(S2N_DEFAULT_TEST_DHPARAMS, dhparams_pem, sizeof(dhparams_pem)));
+
+        DEFER_CLEANUP(struct s2n_stuffer pem_in = { 0 }, s2n_stuffer_free);
+        DEFER_CLEANUP(struct s2n_stuffer pem_out = { 0 }, s2n_stuffer_free);
+        EXPECT_SUCCESS(s2n_stuffer_alloc(&pem_in, sizeof(dhparams_pem)));
+        EXPECT_SUCCESS(s2n_stuffer_alloc(&pem_out, sizeof(dhparams_pem)));
+        EXPECT_SUCCESS(s2n_stuffer_write_bytes(&pem_in, (uint8_t *) dhparams_pem, strlen(dhparams_pem) + 1));
+        EXPECT_SUCCESS(s2n_stuffer_dhparams_from_pem(&pem_in, &pem_out));
+
+        struct s2n_blob pkcs3 = { 0 };
+        uint32_t pkcs3_size = s2n_stuffer_data_available(&pem_out);
+        EXPECT_SUCCESS(s2n_blob_init(&pkcs3, s2n_stuffer_raw_read(&pem_out, pkcs3_size), pkcs3_size));
+
+        DEFER_CLEANUP(struct s2n_dh_params server_params = { 0 }, s2n_dh_params_free);
+        EXPECT_SUCCESS(s2n_pkcs3_to_dh_params(&server_params, &pkcs3));
+        EXPECT_SUCCESS(s2n_dh_generate_ephemeral_key(&server_params));
+
+        /* A stuffer that cannot hold the public key length */
+        uint8_t yc_data[1] = { 0 };
+        struct s2n_blob yc_blob = { 0 };
+        struct s2n_stuffer yc_out = { 0 };
+        EXPECT_SUCCESS(s2n_blob_init(&yc_blob, yc_data, sizeof(yc_data)));
+        EXPECT_SUCCESS(s2n_stuffer_init(&yc_out, &yc_blob));
+
+        struct s2n_blob shared_key = { 0 };
+        int64_t live_before = live_allocations;
+        EXPECT_FAILURE(s2n_dh_compute_shared_secret_as_client(&server_params, &yc_out, &shared_key));
+        EXPECT_SUCCESS(s2n_free(&shared_key));
+        ERR_clear_error();
+        EXPECT_EQUAL(live_allocations, live_before);
+    }
 
     END_TEST();
 }

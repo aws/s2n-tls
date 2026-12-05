@@ -55,6 +55,7 @@ use crate::{
     KeyArn,
 };
 use aws_lc_rs::{
+    constant_time,
     digest::{self},
     hkdf,
     rand::SecureRandom,
@@ -273,6 +274,19 @@ impl PskIdentity {
         })
     }
 
+    /// Compares two identities, checking the `kms_key_binder` in constant time.
+    pub fn ct_eq(&self, other: &Self) -> bool {
+        let binder_eq = constant_time::verify_slices_are_equal(
+            self.kms_key_binder.blob(),
+            other.kms_key_binder.blob(),
+        )
+        .is_ok();
+        binder_eq
+            & (self.version == other.version)
+            & (self.key_epoch == other.key_epoch)
+            & (self.session_name == other.session_name)
+    }
+
     fn kms_key_binder(session_name: &[u8], daily_secret: &EpochSecret) -> Vec<u8> {
         let mut ctx = digest::Context::new(&digest::SHA384);
         ctx.update(&daily_secret.secret);
@@ -308,6 +322,37 @@ mod tests {
         assert!(remaining.is_empty());
 
         assert_eq!(deserialized_identity, identity);
+    }
+
+    /// ct_eq should match only identities with identical fields
+    #[test]
+    fn ct_eq() {
+        let epoch_secret = test_epoch_secret();
+        let identity = PskIdentity::new(b"a session name", &epoch_secret).unwrap();
+        assert!(identity.ct_eq(&identity.clone()));
+
+        let other_session = PskIdentity::new(b"other session name", &epoch_secret).unwrap();
+        assert!(!identity.ct_eq(&other_session));
+
+        let mut other_secret = test_epoch_secret();
+        other_secret.secret = b"different secret material".to_vec();
+        let other_secret = PskIdentity::new(b"a session name", &other_secret).unwrap();
+        assert!(!identity.ct_eq(&other_secret));
+
+        let mut other_epoch = identity.clone();
+        other_epoch.key_epoch += 1;
+        assert!(!identity.ct_eq(&other_epoch));
+
+        let mut binder = identity.kms_key_binder.blob().to_vec();
+        binder[0] ^= 1;
+        let mut flipped_binder = identity.clone();
+        flipped_binder.kms_key_binder = PrefixedBlob::new(binder).unwrap();
+        assert!(!identity.ct_eq(&flipped_binder));
+
+        let mut truncated_binder = identity.clone();
+        truncated_binder.kms_key_binder =
+            PrefixedBlob::new(identity.kms_key_binder.blob()[1..].to_vec()).unwrap();
+        assert!(!identity.ct_eq(&truncated_binder));
     }
 
     /// Check that the KMS key binder incorporates
