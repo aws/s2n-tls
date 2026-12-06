@@ -712,6 +712,20 @@ int main(int argc, char **argv)
         };
     };
 
+    /* Test that wipe propagates config reinstallation failures */
+    {
+        DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config);
+        DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(conn);
+        EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+
+        config->no_signing_key = true;
+        EXPECT_FAILURE_WITH_ERRNO(s2n_connection_wipe(conn), S2N_ERR_NO_PRIVATE_KEY);
+        EXPECT_NULL(conn->config);
+    };
+
     /* Test s2n_connection_get_wire_bytes_out */
     {
         DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
