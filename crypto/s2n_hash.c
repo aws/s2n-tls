@@ -417,7 +417,6 @@ int s2n_hash_free(struct s2n_hash_state *state)
         return S2N_SUCCESS;
     }
 
-    POSIX_ENSURE_REF(state->hash_impl);
     POSIX_ENSURE_REF(state->hash_impl->free);
     POSIX_GUARD(state->hash_impl->free(state));
 
