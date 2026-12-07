@@ -621,6 +621,7 @@ typedef enum {
     S2N_EXTENSION_ALPN = 16,
     S2N_EXTENSION_CERTIFICATE_TRANSPARENCY = 18,
     S2N_EXTENSION_SUPPORTED_VERSIONS = 43,
+    S2N_EXTENSION_KEY_SHARE = 51,
     S2N_EXTENSION_RENEGOTIATION_INFO = 65281,
 } s2n_tls_extension_type;
 
@@ -1762,6 +1763,43 @@ S2N_API extern int s2n_client_hello_get_random(struct s2n_client_hello *ch, uint
  * @returns S2N_SUCCESS on success. S2N_FAILURE on failure.
  */
 S2N_API extern int s2n_client_hello_get_supported_groups(struct s2n_client_hello *ch, uint16_t *groups,
+        uint16_t groups_count_max, uint16_t *groups_count);
+
+/**
+ * Retrieves the groups that the client sent key shares for in the key share extension.
+ *
+ * The IANA value of the group of each key share in the ClientHello that `ch` refers to is
+ * written to the provided `groups` array, in the order the client sent them, and
+ * `groups_count` is set to the number of key shares. Groups are reported exactly as sent:
+ * values that s2n-tls does not recognize, such as GREASE values, are included, and a group
+ * is reported once for each key share sent for it. The key shares themselves are not
+ * validated against their groups.
+ *
+ * A key share extension with no key shares is valid, and results in a `groups_count` of 0.
+ *
+ * `groups_count_max` should be set to the maximum capacity of the `groups` array. If
+ * `groups_count_max` is less than the number of received key shares, this function will
+ * error. To determine how large `groups` should be in advance, use
+ * `s2n_client_hello_get_extension_length()` with the S2N_EXTENSION_KEY_SHARE extension
+ * type, and divide the value by 4: each key share occupies at least 4 bytes of the
+ * extension.
+ *
+ * After a HelloRetryRequest, the connection's ClientHello is the second ClientHello, whose
+ * key share extension holds only the key share for the group the server requested. To see
+ * the key shares the client sent first, call this function from the ClientHello callback.
+ *
+ * If no key share extension was received from the peer, as with a ClientHello from a client
+ * that does not offer TLS1.3 or an SSLv2 ClientHello, or the received key share extension is
+ * malformed, this function will error.
+ *
+ * @param ch A pointer to the ClientHello. Can be retrieved from a connection via
+ * `s2n_connection_get_client_hello()`.
+ * @param groups The array to populate with the groups of the received key shares.
+ * @param groups_count_max The maximum number of groups that can fit in the `groups` array.
+ * @param groups_count Returns the number of received key shares.
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure.
+ */
+S2N_API extern int s2n_client_hello_get_key_share_groups(struct s2n_client_hello *ch, uint16_t *groups,
         uint16_t groups_count_max, uint16_t *groups_count);
 
 /**
