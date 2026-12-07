@@ -114,11 +114,6 @@ int early_data_recv(struct s2n_connection *conn)
                                   max_early_data_size - total_data_recv, &data_recv, &blocked)
                 >= S2N_SUCCESS);
         total_data_recv += data_recv;
-        if (!server_success && s2n_error_get_type(s2n_errno) != S2N_ERR_T_BLOCKED) {
-            print_s2n_error("Error receiving early data");
-            free(early_data_received);
-            return S2N_FAILURE;
-        }
     } while (!server_success);
 
     if (total_data_recv > 0) {
@@ -145,10 +140,6 @@ int early_data_send(struct s2n_connection *conn, uint8_t *data, uint32_t len)
                                   len - total_data_sent, &data_sent, &blocked)
                 >= S2N_SUCCESS);
         total_data_sent += data_sent;
-        if (!client_success && s2n_error_get_type(s2n_errno) != S2N_ERR_T_BLOCKED) {
-            print_s2n_error("Error sending early data");
-            return S2N_FAILURE;
-        }
     } while (total_data_sent < len && !client_success);
 
     return S2N_SUCCESS;
