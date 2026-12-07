@@ -1052,9 +1052,16 @@ int main(int argc, char **argv)
         uint64_t timestamp_nanoseconds = ((uint64_t) 1552824209 + ((uint64_t) 49710 * 86400) + 24000) * ONE_SEC_IN_NANOS;
         EXPECT_SUCCESS(s2n_config_set_wall_clock(connection->config, mock_time, &timestamp_nanoseconds));
 
+        /* The mocked time is after 2038, which a 32 bit time_t cannot represent,
+         * so the validator rejects it before computing the response age.
+         */
+        int expected_errno = S2N_ERR_CERT_EXPIRED;
+        if (!s2n_supports_large_time_t()) {
+            expected_errno = S2N_ERR_SAFETY;
+        }
         EXPECT_ERROR_WITH_ERRNO(s2n_x509_validator_validate_cert_stapled_ocsp_response(&validator, connection,
                                         s2n_stuffer_raw_read(&ocsp_data_stuffer, ocsp_data_len), ocsp_data_len),
-                S2N_ERR_CERT_EXPIRED);
+                expected_errno);
 
         EXPECT_SUCCESS(s2n_config_set_wall_clock(connection->config, old_clock, NULL));
         s2n_x509_validator_wipe(&validator);
