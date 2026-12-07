@@ -86,20 +86,20 @@ class CipherSuitesVerifier(ScanVerifier):
             )
 
 
-class EllipticCurveVerifier(ScanVerifier):
+class SupportedGroupsVerifier(ScanVerifier):
     def assert_scan_success(self):
-        assert self.scan_result.supports_ecdh_key_exchange is True
+        assert self.scan_result.supports_elliptic_curve_key_exchange is True
 
         rejected_curves = [
             curve
-            for rejected_curve in self.scan_result.rejected_curves
+            for rejected_group in self.scan_result.rejected_elliptic_curve_groups or []
             if (
                 curve := {
-                    "X25519": Curves.X25519,
-                    "prime256v1": Curves.P256,
-                    "prime384v1": Curves.P384,
-                    "prime521v1": Curves.P521,
-                }.get(rejected_curve.name)
+                    "x25519": Curves.X25519,
+                    "secp256r1": Curves.P256,
+                    "secp384r1": Curves.P384,
+                    "secp521r1": Curves.P521,
+                }.get(rejected_group)
             )
         ]
 
@@ -178,7 +178,7 @@ def validate_scan_result(scan_attempt, protocol, certificate=None):
 
     verifier_cls = {
         sslyze.CipherSuitesScanResult: CipherSuitesVerifier,
-        sslyze.SupportedEllipticCurvesScanResult: EllipticCurveVerifier,
+        sslyze.SupportedGroupsScanResult: SupportedGroupsVerifier,
         sslyze.RobotScanResult: RobotVerifier,
         sslyze.SessionResumptionSupportScanResult: SessionResumptionVerifier,
         sslyze.CompressionScanResult: CrimeVerifier,
@@ -381,7 +381,7 @@ def test_sslyze_certificate_scans(
 
     scan = {
         CertificateScan.CIPHER_SUITE_SCAN: CIPHER_SUITE_SCANS.get(protocol.value),
-        CertificateScan.ELLIPTIC_CURVE_SCAN: sslyze.ScanCommand.ELLIPTIC_CURVES,
+        CertificateScan.ELLIPTIC_CURVE_SCAN: sslyze.ScanCommand.SUPPORTED_GROUPS,
     }.get(certificate_scan)
 
     scan_attempt_results = run_sslyze_scan(HOST, port, [scan])

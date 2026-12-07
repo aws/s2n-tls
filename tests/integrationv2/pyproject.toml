@@ -12,7 +12,7 @@ dependencies = [
     "pytest-rerunfailures==15.1",
     "pytest-xdist>=3.6.1",
     "ruff>=0.9.7",
-    "sslyze>=6.1.0",
+    "sslyze>=7.0.0",
 ]
 
 [tool.ruff.lint]
