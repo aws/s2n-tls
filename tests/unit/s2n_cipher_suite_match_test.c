@@ -291,7 +291,6 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_set_cipher_as_tls_server(conn, wire_ciphers, cipher_count));
         EXPECT_EQUAL(conn->secure_renegotiation, 0);
         EXPECT_EQUAL(1, s2n_connection_is_valid_for_cipher_preferences(conn, "test_all"));
-        /* The "null" policy is deprecated and can no longer be looked up by name. */
         EXPECT_FAILURE_WITH_ERRNO(s2n_connection_is_valid_for_cipher_preferences(conn, "null"),
                 S2N_ERR_DEPRECATED_SECURITY_POLICY);
         EXPECT_SUCCESS(s2n_connection_wipe(conn));

@@ -2279,11 +2279,8 @@ static int s2n_config_validate_security_policy(struct s2n_config *config, const 
     POSIX_ENSURE((security_policy->minimum_protocol_version <= s2n_get_highest_fully_supported_tls_version()), S2N_ERR_PROTOCOL_VERSION_UNSUPPORTED);
 
     /* security_policy_null has no key exchange and no usable cipher suite, so it
-     * cannot pass the checks below. It is not reachable by name from application
-     * code (it is not in security_policy_selection), and neither it nor the
-     * pointer-based setters are part of the public API in api/s2n.h. It remains
-     * exempted here only so that internal tests can install it as a policy that
-     * matches nothing.
+     * cannot pass the checks below. It remains exempted here only so that internal tests
+     * can install it as a policy that matches nothing.
      */
     if (security_policy == &security_policy_null) {
         return S2N_SUCCESS;
