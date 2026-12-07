@@ -746,6 +746,11 @@ if (BUILD_TESTING)
                         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests/integrationv2
                 )
             else()
+                if (${test_target} STREQUAL "integrationv2_sslyze")
+                    # sslyze is only installed by the Nix/uv environment.
+                    message(STATUS "Skipping ${test_target} outside of Nix")
+                    continue()
+                endif()
                 # For use with libcryptos built into test-deps, and not in LD_LIBRARY_PATH.
                 # This is a duplication of tests/integrationv2/Makefile and
                 # can go away once all the Nix porting is finished.
