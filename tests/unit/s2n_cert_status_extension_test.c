@@ -296,6 +296,13 @@ int main(int argc, char **argv)
         }
 
         /* Client and server both request OCSP staples, and client and server both send responses */
+        /**
+         *= https://www.rfc-editor.org/rfc/rfc8446#section-4.4.2.1
+         *= type=test
+         *# If the client opts to send an OCSP
+         *# response, the body of its "status_request" extension MUST be a
+         *# CertificateStatus structure as defined in [RFC6066].
+         */
         {
             DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(), s2n_config_ptr_free);
             EXPECT_NOT_NULL(client_config);
@@ -405,7 +412,7 @@ int main(int argc, char **argv)
         }
     }
 
-    /* RFC 6066 section 8 and RFC 8446 section 4.4.2.1 allow the peer to omit a requested OCSP staple. */
+    /* RFC 6066 section 8 permits a server to omit a requested OCSP staple. */
     if (s2n_x509_ocsp_stapling_supported()) {
         const struct {
             uint8_t protocol_version;
@@ -477,6 +484,9 @@ int main(int argc, char **argv)
             EXPECT_TRUE(S2N_CBIT_TEST(requester->extension_requests_sent, status_request_id));
             EXPECT_TRUE(S2N_CBIT_TEST(peer->extension_requests_received, status_request_id));
             EXPECT_FALSE(S2N_CBIT_TEST(requester->extension_responses_received, status_request_id));
+            if (test_cases[i].requester_mode == S2N_CLIENT) {
+                EXPECT_EQUAL(s2n_connection_is_ocsp_stapled(client_conn), 0);
+            }
 
             uint32_t response_length = UINT32_MAX;
             EXPECT_NULL(s2n_connection_get_ocsp_response(requester, &response_length));
