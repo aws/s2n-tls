@@ -129,7 +129,7 @@ static int s2n_connection_zero(struct s2n_connection *conn, int mode, struct s2n
     conn->mode = mode;
     conn->max_outgoing_fragment_length = S2N_DEFAULT_FRAGMENT_LENGTH;
     conn->handshake.end_of_messages = APPLICATION_DATA;
-    s2n_connection_set_config(conn, config);
+    POSIX_GUARD(s2n_connection_set_config(conn, config));
 
     return 0;
 }
