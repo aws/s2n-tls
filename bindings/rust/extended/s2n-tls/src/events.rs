@@ -50,6 +50,26 @@ impl<'a> HandshakeEvent<'a> {
         Duration::from_nanos(self.0.handshake_time_ns)
     }
 
+    /// The IANA group ids of the key shares in the client's first ClientHello,
+    /// in the order that they were sent.
+    ///
+    /// At most [`s2n_tls_sys::S2N_EVENT_MAX_KEY_SHARES`] groups are recorded,
+    /// see [`Self::client_key_shares_overflow`]. This is only populated on the
+    /// server side, and only if the client sent a TLS 1.3 key_share extension.
+    ///
+    /// Unlike [`crate::client_hello::ClientHello`], this still describes the
+    /// first ClientHello if the handshake required a HelloRetryRequest.
+    pub fn client_key_shares(&self) -> &[u16] {
+        let count = usize::from(self.0.client_key_share_count);
+        self.0.client_key_shares.get(..count).unwrap_or_default()
+    }
+
+    /// True if the client sent more key shares than are recorded in
+    /// [`Self::client_key_shares`].
+    pub fn client_key_shares_overflow(&self) -> bool {
+        self.0.client_key_share_overflow
+    }
+
     /// Returns the outcome of the handshake, providing access to either the
     /// negotiated parameters (on success) or error information (on failure).
     pub fn result(&self) -> HandshakeResult<'a> {
@@ -112,7 +132,12 @@ impl Debug for HandshakeEvent<'_> {
         let mut s = f.debug_struct("HandshakeEvent");
         s.field("security_policy_label", &self.security_policy_label())
             .field("duration", &self.duration())
-            .field("synchronous_time", &self.synchronous_time());
+            .field("synchronous_time", &self.synchronous_time())
+            .field("client_key_shares", &self.client_key_shares())
+            .field(
+                "client_key_shares_overflow",
+                &self.client_key_shares_overflow(),
+            );
         match self.result() {
             HandshakeResult::Success(success) => {
                 s.field("protocol_version", &success.protocol_version())
