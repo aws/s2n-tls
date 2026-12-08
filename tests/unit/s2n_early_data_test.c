@@ -541,7 +541,7 @@ int main(int argc, char **argv)
                 EXPECT_FALSE(s2n_early_data_is_valid_for_connection(conn));
 
                 EXPECT_SUCCESS(s2n_psk_set_application_protocol(conn->psk_params.chosen_psk,
-                        required_protocol, sizeof(required_protocol)));
+                        required_protocol, strlen((const char *) required_protocol)));
 
                 /* Early data alpn set, but no alpn negotiated */
                 EXPECT_MEMCPY_SUCCESS(conn->application_protocol, empty_protocol, sizeof(empty_protocol));
@@ -554,6 +554,14 @@ int main(int argc, char **argv)
                 /* Early data alpn matches negotiated alpn */
                 EXPECT_MEMCPY_SUCCESS(conn->application_protocol, required_protocol, sizeof(required_protocol));
                 EXPECT_TRUE(s2n_early_data_is_valid_for_connection(conn));
+
+                /* Regression Test: a stored ALPN one byte longer than
+                 * the negotiated one, sharing the prefix, must be rejected. */
+                const uint8_t longer_protocol[] = "required_protocolX";
+                EXPECT_SUCCESS(s2n_psk_set_application_protocol(conn->psk_params.chosen_psk,
+                        longer_protocol, strlen((const char *) longer_protocol)));
+                EXPECT_MEMCPY_SUCCESS(conn->application_protocol, required_protocol, sizeof(required_protocol));
+                EXPECT_FALSE(s2n_early_data_is_valid_for_connection(conn));
 
                 EXPECT_SUCCESS(s2n_connection_free(conn));
             };
@@ -598,6 +606,14 @@ int main(int argc, char **argv)
             EXPECT_OK(s2n_early_data_accept_or_reject(conn));
             EXPECT_EQUAL(conn->early_data_state, S2N_EARLY_DATA_ACCEPTED);
 
+            /* Stored ALPN but none negotiated: the server rejects */
+            const uint8_t alpn[] = "h2";
+            EXPECT_SUCCESS(s2n_psk_set_application_protocol(conn->psk_params.chosen_psk, alpn, strlen((const char *) alpn)));
+            conn->application_protocol[0] = '\0';
+            conn->early_data_state = S2N_EARLY_DATA_REQUESTED;
+            EXPECT_OK(s2n_early_data_accept_or_reject(conn));
+            EXPECT_EQUAL(conn->early_data_state, S2N_EARLY_DATA_REJECTED);
+
             EXPECT_SUCCESS(s2n_connection_free(conn));
         };
 
@@ -633,6 +649,15 @@ int main(int argc, char **argv)
             conn->actual_protocol_version = S2N_TLS13;
             EXPECT_OK(s2n_early_data_accept_or_reject(conn));
             EXPECT_EQUAL(conn->early_data_state, S2N_EARLY_DATA_REQUESTED);
+
+            /* The client doesn't know the ALPN yet, so ALPN is not checked here.
+             * The full check still fails and runs when EncryptedExtensions is received. */
+            const uint8_t alpn[] = "h2";
+            EXPECT_SUCCESS(s2n_psk_set_application_protocol(conn->psk_params.chosen_psk, alpn, strlen((const char *) alpn)));
+            conn->application_protocol[0] = '\0';
+            EXPECT_OK(s2n_early_data_accept_or_reject(conn));
+            EXPECT_EQUAL(conn->early_data_state, S2N_EARLY_DATA_REQUESTED);
+            EXPECT_FALSE(s2n_early_data_is_valid_for_connection(conn));
 
             EXPECT_SUCCESS(s2n_connection_free(conn));
         };

@@ -110,6 +110,26 @@ int main(int argc, char **argv)
             EXPECT_SUCCESS(s2n_connection_free(conn));
         };
 
+        /* Fails if the negotiated ALPN does not match the PSK's ALPN */
+        {
+            struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT);
+            EXPECT_NOT_NULL(conn);
+            conn->secure->cipher_suite = &s2n_tls13_aes_256_gcm_sha384;
+            conn->actual_protocol_version = S2N_TLS13;
+            conn->early_data_state = S2N_EARLY_DATA_REQUESTED;
+            EXPECT_OK(s2n_append_test_chosen_psk_with_early_data(conn, nonzero_max_early_data, &s2n_tls13_aes_256_gcm_sha384));
+
+            const uint8_t psk_alpn[] = "h2";
+            EXPECT_SUCCESS(s2n_psk_set_application_protocol(conn->psk_params.chosen_psk, psk_alpn, strlen((const char *) psk_alpn)));
+            EXPECT_MEMCPY_SUCCESS(conn->application_protocol, "http/1.1", sizeof("http/1.1"));
+
+            EXPECT_FAILURE_WITH_ERRNO(s2n_server_early_data_indication_extension.recv(conn, &stuffer),
+                    S2N_ERR_EARLY_DATA_NOT_ALLOWED);
+            EXPECT_EQUAL(conn->early_data_state, S2N_EARLY_DATA_REQUESTED);
+
+            EXPECT_SUCCESS(s2n_connection_free(conn));
+        };
+
         /* Fails if early data not requested */
         {
             struct s2n_connection *conn = s2n_connection_new(S2N_SERVER);

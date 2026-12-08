@@ -35,6 +35,14 @@ struct s2n_early_data_test_case {
     bool expect_early_data;
 };
 
+static int s2n_early_data_cb_count = 0;
+
+static int s2n_counting_early_data_cb(struct s2n_connection *conn, struct s2n_offered_early_data *early_data)
+{
+    s2n_early_data_cb_count++;
+    return s2n_offered_early_data_accept(early_data);
+}
+
 static S2N_RESULT s2n_assert_tickets_sent(struct s2n_connection *conn, uint16_t expected_tickets_sent)
 {
     uint16_t tickets_sent = 0;
@@ -1333,6 +1341,60 @@ int main(int argc, char **argv)
 
             EXPECT_SUCCESS(s2n_shutdown_test_server_and_client(server_conn, client_conn));
         };
+    };
+
+    /* Test: Resuming with the same ALPN as the ticket's accepts early data on both sides */
+    {
+        const char *alpn = "h2";
+        const struct s2n_early_data_test_case early_data_case = {
+            .ticket_supported = true,
+            .client_supported = true,
+            .server_supported = true,
+            .expect_early_data = true,
+        };
+
+        DEFER_CLEANUP(struct s2n_config *alpn_server_config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(alpn_server_config);
+        EXPECT_SUCCESS(s2n_config_set_cipher_preferences(alpn_server_config, "AWS-CRT-SDK-TLSv1.0"));
+        EXPECT_SUCCESS(s2n_config_set_unsafe_for_testing(alpn_server_config));
+        EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(alpn_server_config, tls13_chain_and_key));
+        EXPECT_SUCCESS(s2n_config_set_session_tickets_onoff(alpn_server_config, true));
+        EXPECT_OK(s2n_resumption_test_ticket_key_setup(alpn_server_config));
+        EXPECT_SUCCESS(s2n_config_set_early_data_cb(alpn_server_config, s2n_counting_early_data_cb));
+
+        DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT),
+                s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(client_conn);
+        DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(server_conn);
+        DEFER_CLEANUP(struct s2n_test_io_pair io_pair = { 0 }, s2n_io_pair_close);
+        EXPECT_SUCCESS(s2n_io_pair_init_non_blocking(&io_pair));
+
+        EXPECT_SUCCESS(s2n_connection_set_config(client_conn, tls13_client_config));
+        EXPECT_SUCCESS(s2n_connection_set_config(server_conn, alpn_server_config));
+        EXPECT_SUCCESS(s2n_connections_set_io_pair(client_conn, server_conn, &io_pair));
+        EXPECT_SUCCESS(s2n_connection_set_protocol_preferences(client_conn, &alpn, 1));
+        EXPECT_SUCCESS(s2n_connection_set_protocol_preferences(server_conn, &alpn, 1));
+        EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server_conn, client_conn));
+        EXPECT_OK(s2n_test_issue_new_session_ticket(server_conn, client_conn, &early_data_case));
+        EXPECT_SUCCESS(s2n_shutdown_test_server_and_client(server_conn, client_conn));
+
+        EXPECT_OK(s2n_wipe_connections(client_conn, server_conn, &io_pair));
+        EXPECT_SUCCESS(s2n_connection_set_protocol_preferences(client_conn, &alpn, 1));
+        EXPECT_SUCCESS(s2n_connection_set_protocol_preferences(server_conn, &alpn, 1));
+        size_t ticket_len = s2n_stuffer_data_available(&cb_session_data);
+        EXPECT_SUCCESS(s2n_connection_set_session(client_conn, cb_session_data.blob.data, ticket_len));
+        EXPECT_SUCCESS(s2n_stuffer_rewrite(&cb_session_data));
+
+        s2n_early_data_cb_count = 0;
+        EXPECT_OK(s2n_test_negotiate(server_conn, client_conn, &early_data_case));
+        EXPECT_FALSE(ARE_FULL_HANDSHAKES(client_conn, server_conn));
+        EXPECT_STRING_EQUAL(s2n_get_application_protocol(server_conn), alpn);
+        EXPECT_EQUAL(client_conn->early_data_state, S2N_END_OF_EARLY_DATA);
+        EXPECT_EQUAL(server_conn->early_data_state, S2N_END_OF_EARLY_DATA);
+        EXPECT_EQUAL(s2n_early_data_cb_count, 1);
+        EXPECT_SUCCESS(s2n_shutdown_test_server_and_client(server_conn, client_conn));
     };
 
     /* Clean-up */
