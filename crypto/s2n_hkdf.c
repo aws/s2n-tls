@@ -222,7 +222,7 @@ static S2N_RESULT s2n_hkdf_kdf(struct s2n_hmac_state *hmac, s2n_hmac_algorithm a
         OSSL_PARAM_END,
     };
 
-    /* Openssl 3.5+ rejects a NULL salt. No salt is the same as an empty salt. */
+    /* Recent Openssl 3.x releases reject a NULL salt. No salt is the same as an empty salt. */
     if (salt->size == 0) {
         params[s2n_array_len(params) - 2] = OSSL_PARAM_construct_end();
     }
