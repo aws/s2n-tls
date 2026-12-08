@@ -348,6 +348,9 @@ int main(int argc, char **argv)
                 s2n_connection_ptr_free);
         EXPECT_NOT_NULL(conn);
 
+        EXPECT_FAILURE_WITH_ERRNO(s2n_queue_reader_decode_error_alert(NULL),
+                S2N_ERR_NULL);
+
         /* Alert queued */
         EXPECT_SUCCESS(s2n_queue_reader_unsupported_protocol_version_alert(conn));
         EXPECT_EQUAL(conn->reader_alert_out, S2N_TLS_ALERT_PROTOCOL_VERSION);
@@ -360,6 +363,11 @@ int main(int argc, char **argv)
         conn->reader_alert_out = 0;
         EXPECT_SUCCESS(s2n_queue_reader_handshake_failure_alert(conn));
         EXPECT_EQUAL(conn->reader_alert_out, S2N_TLS_ALERT_HANDSHAKE_FAILURE);
+
+        /* Decode error queued */
+        conn->reader_alert_out = 0;
+        EXPECT_SUCCESS(s2n_queue_reader_decode_error_alert(conn));
+        EXPECT_EQUAL(conn->reader_alert_out, S2N_TLS_ALERT_DECODE_ERROR);
     };
 
     /* Test s2n_alerts_write_error_or_close_notify */
