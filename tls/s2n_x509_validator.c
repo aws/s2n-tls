@@ -33,6 +33,7 @@
 #include <openssl/x509.h>
 
 #include "crypto/s2n_libcrypto.h"
+#include "crypto/s2n_openssl_evp.h"
 #include "crypto/s2n_openssl_x509.h"
 #include "crypto/s2n_pkey.h"
 #include "tls/extensions/s2n_extension_list.h"
@@ -437,6 +438,16 @@ S2N_RESULT s2n_x509_validator_read_asn1_cert(struct s2n_stuffer *cert_chain_in_s
     return S2N_RESULT_OK;
 }
 
+static bool s2n_x509_validator_cert_is_signed_by_own_key(X509 *cert)
+{
+    DEFER_CLEANUP(EVP_PKEY *public_key = X509_get_pubkey(cert), EVP_PKEY_free_pointer);
+    if (public_key != NULL && X509_verify(cert, public_key) == 1) {
+        return true;
+    }
+    ERR_clear_error();
+    return false;
+}
+
 /**
 * Validates that each certificate in a peer's cert chain contains only signature algorithms in a security policy's
 * certificate_signatures_preference list.
@@ -478,16 +489,21 @@ S2N_RESULT s2n_x509_validator_check_cert_preferences(struct s2n_connection *conn
 
     bool certificate_preferences_defined = security_policy->certificate_signature_preferences != NULL
             || security_policy->certificate_key_preferences != NULL;
-    if (certificate_preferences_defined && !info.self_signed && conn->actual_protocol_version == S2N_TLS13) {
-        /* Ensure that the certificate signature does not use SHA-1. While this check
-         * would ideally apply to all connections, we only enforce it when certificate
-         * preferences exist to stay backwards compatible.
-         */
-        RESULT_ENSURE(info.signature_digest_nid != NID_sha1, S2N_ERR_CERT_UNTRUSTED);
-    }
-
-    if (!info.self_signed) {
-        RESULT_GUARD(s2n_security_policy_validate_cert_signature(security_policy, &info, S2N_ERR_SECURITY_POLICY_INCOMPATIBLE_CERT));
+    /* Ensure that the certificate signature does not use SHA-1. While this check
+     * would ideally apply to all connections, we only enforce it when certificate
+     * preferences exist to stay backwards compatible.
+     */
+    bool sha1_denied = certificate_preferences_defined && conn->actual_protocol_version == S2N_TLS13
+            && info.signature_digest_nid == NID_sha1;
+    bool signature_denied = s2n_result_is_error(
+            s2n_security_policy_validate_cert_signature(security_policy, &info, S2N_ERR_SECURITY_POLICY_INCOMPATIBLE_CERT));
+    if (sha1_denied || signature_denied) {
+        /* Only a cert that is actually self-signed is exempt */
+        bool exempt = info.self_signed && s2n_x509_validator_cert_is_signed_by_own_key(cert);
+        RESULT_ENSURE(!sha1_denied || exempt, S2N_ERR_CERT_UNTRUSTED);
+        RESULT_ENSURE(exempt, S2N_ERR_SECURITY_POLICY_INCOMPATIBLE_CERT);
+        s2n_errno = S2N_ERR_OK;
+        s2n_debug_info_reset();
     }
     RESULT_GUARD(s2n_security_policy_validate_cert_key(security_policy, &info, S2N_ERR_SECURITY_POLICY_INCOMPATIBLE_CERT));
 
