@@ -207,6 +207,8 @@ S2N_RESULT s2n_send_early_data_impl(struct s2n_connection *conn, const uint8_t *
 int s2n_send_early_data(struct s2n_connection *conn, const uint8_t *data, ssize_t data_len,
         ssize_t *data_sent, s2n_blocked_status *blocked)
 {
+    POSIX_ENSURE_REF(blocked);
+    *blocked = S2N_NOT_BLOCKED;
     POSIX_ENSURE_REF(conn);
 
     /* Calling this method indicates that we expect early data. */
@@ -263,6 +265,9 @@ S2N_RESULT s2n_recv_early_data_impl(struct s2n_connection *conn, uint8_t *data, 
 int s2n_recv_early_data(struct s2n_connection *conn, uint8_t *data, ssize_t max_data_len,
         ssize_t *data_received, s2n_blocked_status *blocked)
 {
+    POSIX_ENSURE_REF(blocked);
+    *blocked = S2N_NOT_BLOCKED;
+
     /* Calling this method indicates that we expect early data. */
     POSIX_GUARD(s2n_connection_set_early_data_expected(conn));
 
