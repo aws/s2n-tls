@@ -1644,6 +1644,67 @@ int main(int argc, char **argv)
         s2n_x509_trust_store_wipe(&trust_store);
     };
 
+    /* The certificate's only SAN is URI:foo://bar and its CN is s2nTestServer.
+     * The default host name validator only matches DNS SANs, so it never matches the URI SAN.
+     * The certificate still has a SAN, so the CN is not used as a fallback.
+     * A custom validator is still given the URI SAN, so it can accept foo://bar.
+     */
+    {
+        struct s2n_x509_trust_store trust_store;
+        s2n_x509_trust_store_init_empty(&trust_store);
+        EXPECT_EQUAL(0, s2n_x509_trust_store_from_ca_file(&trust_store, S2N_RSA_2048_SHA256_URI_SANS_CERT, NULL));
+
+        const struct {
+            const char *server_name;
+            bool custom_verifier;
+            bool accepted;
+        } test_cases[] = {
+            { .server_name = "foo://bar", .custom_verifier = false, .accepted = false },
+            { .server_name = "s2nTestServer", .custom_verifier = false, .accepted = false },
+            { .server_name = "foo://bar", .custom_verifier = true, .accepted = true },
+        };
+
+        for (size_t i = 0; i < s2n_array_len(test_cases); i++) {
+            struct s2n_x509_validator validator;
+            s2n_x509_validator_init(&validator, &trust_store, 1);
+
+            DEFER_CLEANUP(struct s2n_connection *connection = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(connection);
+            EXPECT_OK(s2n_connection_set_tls12_security_policy(connection));
+
+            EXPECT_SUCCESS(s2n_set_server_name(connection, test_cases[i].server_name));
+            struct host_verify_data verify_data = { .callback_invoked = 0, .found_name = 0, .name = "foo://bar" };
+            if (test_cases[i].custom_verifier) {
+                EXPECT_SUCCESS(s2n_connection_set_verify_host_callback(connection, verify_host_verify_alt, &verify_data));
+            }
+
+            DEFER_CLEANUP(struct s2n_stuffer cert_chain_stuffer = { 0 }, s2n_stuffer_free);
+            EXPECT_OK(s2n_test_cert_chain_data_from_pem(connection, S2N_RSA_2048_SHA256_URI_SANS_CERT,
+                    &cert_chain_stuffer));
+            uint32_t chain_len = s2n_stuffer_data_available(&cert_chain_stuffer);
+            uint8_t *chain_data = s2n_stuffer_raw_read(&cert_chain_stuffer, chain_len);
+            EXPECT_NOT_NULL(chain_data);
+
+            struct s2n_pkey public_key_out;
+            EXPECT_SUCCESS(s2n_pkey_zero_init(&public_key_out));
+            s2n_pkey_type pkey_type = S2N_PKEY_TYPE_UNKNOWN;
+            if (test_cases[i].accepted) {
+                EXPECT_OK(s2n_x509_validator_validate_cert_chain(&validator, connection, chain_data, chain_len,
+                        &pkey_type, &public_key_out));
+                EXPECT_EQUAL(1, verify_data.found_name);
+            } else {
+                EXPECT_ERROR_WITH_ERRNO(s2n_x509_validator_validate_cert_chain(&validator, connection, chain_data,
+                                                chain_len, &pkey_type, &public_key_out),
+                        S2N_ERR_CERT_INVALID_HOSTNAME);
+            }
+
+            s2n_pkey_free(&public_key_out);
+            s2n_x509_validator_wipe(&validator);
+        }
+
+        s2n_x509_trust_store_wipe(&trust_store);
+    };
+
     /* test validator in safe mode, with default host name validator. Connection server does not match alternative names on a certificate. */
     {
         struct s2n_x509_trust_store trust_store;

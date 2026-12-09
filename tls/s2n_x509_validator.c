@@ -235,6 +235,10 @@ static S2N_RESULT s2n_verify_host_information_san_entry(struct s2n_connection *c
     if (current_name->type == GEN_DNS || current_name->type == GEN_URI) {
         *san_found = true;
 
+        /* The default verifier matches DNS names only, so a URI must not match it */
+        RESULT_ENSURE(current_name->type == GEN_DNS || conn->verify_host_fn != s2n_default_verify_host,
+                S2N_ERR_CERT_INVALID_HOSTNAME);
+
         const char *name = (const char *) S2N_ASN1_STRING_DATA(current_name->d.ia5);
         RESULT_ENSURE_REF(name);
         int name_len = ASN1_STRING_length(current_name->d.ia5);
