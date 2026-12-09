@@ -295,7 +295,6 @@ int main(int argc, char **argv)
             EXPECT_EQUAL(s2n_connection_is_ocsp_stapled(client_conn), 0);
         }
 
-        /* Client and server both request OCSP staples, and client and server both send responses */
         /**
          *= https://www.rfc-editor.org/rfc/rfc8446#section-4.4.2.1
          *= type=test
@@ -303,6 +302,7 @@ int main(int argc, char **argv)
          *# response, the body of its "status_request" extension MUST be a
          *# CertificateStatus structure as defined in [RFC6066].
          */
+        /* Client and server both request OCSP staples, and client and server both send responses */
         {
             DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(), s2n_config_ptr_free);
             EXPECT_NOT_NULL(client_config);
