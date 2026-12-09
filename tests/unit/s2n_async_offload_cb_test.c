@@ -295,8 +295,7 @@ int main(int argc, char *argv[])
     }
 
     /* Regression test: an offloaded op must block s2n_negotiate(), even if the perform
-     * thread finishes before the callback returns. Previously s2n-tls read op->async_state
-     * while that thread wrote it, and could complete the handshake inline. */
+     * thread finishes before the callback returns. */
     for (size_t version_idx = 0; version_idx < s2n_array_len(versions); version_idx++) {
         DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
         EXPECT_NOT_NULL(config);
@@ -328,13 +327,13 @@ int main(int argc, char *argv[])
          * because the perform thread has already completed the op. */
         int blocked_count = 0;
         bool handshake_done = false;
-        for (size_t retry = 0; retry < 20 && !handshake_done; retry++) {
+        for (size_t retry = 0; retry < 20; retry++) {
             if (s2n_negotiate_test_server_and_client(server_conn, client_conn) == S2N_SUCCESS) {
                 handshake_done = true;
-            } else {
-                EXPECT_EQUAL(s2n_errno, S2N_ERR_ASYNC_BLOCKED);
-                blocked_count++;
+                break;
             }
+            EXPECT_EQUAL(s2n_errno, S2N_ERR_ASYNC_BLOCKED);
+            blocked_count++;
         }
         EXPECT_TRUE(handshake_done);
 
