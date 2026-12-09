@@ -7,7 +7,7 @@
 //! separate tasks without having to wrap the Connection in a mutex.
 
 use crate::{connection::Connection, error::Error};
-use std::{mem::MaybeUninit, ops::Deref, sync::Arc, task::Poll};
+use std::{mem::MaybeUninit, sync::Arc, task::Poll};
 
 impl Connection {
     pub fn split(self) -> (ReadHalf, WriteHalf) {
@@ -47,13 +47,6 @@ impl ReadHalf {
     }
 }
 
-impl Deref for ReadHalf {
-    type Target = Connection;
-
-    fn deref(&self) -> &Self::Target {
-        &self.conn
-    }
-}
 pub struct WriteHalf {
     conn: Arc<Connection>,
 }
@@ -65,14 +58,6 @@ impl WriteHalf {
 
     pub fn poll_shutdown_send(&mut self) -> Poll<Result<(), Error>> {
         unsafe { self.conn.immutable_poll_shutdown_send() }
-    }
-}
-
-impl Deref for WriteHalf {
-    type Target = Connection;
-
-    fn deref(&self) -> &Self::Target {
-        &self.conn
     }
 }
 
