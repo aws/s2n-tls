@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-5901421c.js";
+            window.path_to_searchindex_js = "searchindex-5cf13383.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-d147fdf9.js"></script>
@@ -319,9 +319,8 @@ for certificate validation.</p>
 <tr><th>version</th><th>TLS1.0</th><th>TLS1.1</th><th>TLS1.2</th><th>TLS1.3</th><th>AES-CBC</th><th>AES-GCM</th><th>CHACHAPOLY</th><th>3DES</th><th>RC4</th><th>DHE</th><th>ECDHE</th><th>RSA kx</th></tr>
 </thead>
 <tbody>
-<tr><td>default</td><td></td><td></td><td>X</td><td>X</td><td>X</td><td>X</td><td>X</td><td></td><td></td><td></td><td>X</td><td></td></tr>
-<tr><td>default_fips</td><td></td><td></td><td>X</td><td>X</td><td>X</td><td>X</td><td></td><td></td><td></td><td></td><td>X</td><td></td></tr>
-<tr><td>default_tls13</td><td></td><td></td><td>X</td><td>X</td><td>X</td><td>X</td><td>X</td><td></td><td></td><td></td><td>X</td><td></td></tr>
+<tr><td>default</td><td></td><td></td><td>X</td><td>X</td><td></td><td>X</td><td>X</td><td></td><td></td><td></td><td>X</td><td></td></tr>
+<tr><td>default_fips</td><td></td><td></td><td>X</td><td>X</td><td></td><td>X</td><td></td><td></td><td></td><td></td><td>X</td><td></td></tr>
 <tr><td>20240501</td><td></td><td></td><td>X</td><td></td><td>X</td><td>X</td><td></td><td></td><td></td><td></td><td>X</td><td></td></tr>
 <tr><td>20240502</td><td></td><td></td><td>X</td><td></td><td>X</td><td>X</td><td></td><td></td><td></td><td></td><td>X</td><td></td></tr>
 <tr><td>20240503</td><td></td><td></td><td>X</td><td>X</td><td>X</td><td>X</td><td></td><td></td><td></td><td></td><td>X</td><td></td></tr>
@@ -349,7 +348,7 @@ for certificate validation.</p>
 </tbody>
 </table>
 </div>
-<p>The “default”, “default_tls13”, and “default_fips” versions are special in that they will be updated with future s2n-tls changes to keep up-to-date with current security best practices. Ciphersuites, protocol versions, and other options may be added or removed, or their internal order of preference might change. <strong>Warning</strong>: this means that the default policies may change as a result of library updates, which could break peers that rely on legacy options.</p>
+<p>The “default” and “default_fips” versions are special in that they will be updated with future s2n-tls changes to keep up-to-date with current security best practices. Ciphersuites, protocol versions, and other options may be added or removed, or their internal order of preference might change. <strong>Warning</strong>: this means that the default policies may change as a result of library updates, which could break peers that rely on legacy options.</p>
 <p>In contrast, numbered or dated versions are fixed and will never change.</p>
 <p>The numbered equivalents for the named policies for the current version and
 historical s2n versions are in the “Named Policy History” below. The current
@@ -357,10 +356,10 @@ matching fixed versions are:</p>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>“default”</th><th>“default_fips”</th><th>“default_tls13”</th><th>“rfc9151”</th></tr>
+<tr><th>“default”</th><th>“default_fips”</th><th>“rfc9151”</th></tr>
 </thead>
 <tbody>
-<tr><td>20251014</td><td>20251015</td><td>20240503</td><td>20251013</td></tr>
+<tr><td>20251014</td><td>20251015</td><td>20251013</td></tr>
 </tbody>
 </table>
 </div>
@@ -385,7 +384,6 @@ Like the default policies, this policy may also change if the source RFC definit
 <tbody>
 <tr><td>default</td><td>X</td><td>X</td><td></td><td>X</td></tr>
 <tr><td>default_fips</td><td>X</td><td>X</td><td></td><td>X</td></tr>
-<tr><td>default_tls13</td><td>X</td><td>X</td><td></td><td>X</td></tr>
 <tr><td>20240501</td><td>X</td><td>X</td><td></td><td>X</td></tr>
 <tr><td>20240502</td><td>X</td><td>X</td><td></td><td>X</td></tr>
 <tr><td>20240503</td><td>X</td><td>X</td><td></td><td>X</td></tr>
@@ -423,7 +421,6 @@ Like the default policies, this policy may also change if the source RFC definit
 <tbody>
 <tr><td>default</td><td>X</td><td>X</td><td>X</td></tr>
 <tr><td>default_fips</td><td>X</td><td>X</td><td></td></tr>
-<tr><td>default_tls13</td><td>X</td><td>X</td><td>X</td></tr>
 <tr><td>20240501</td><td>X</td><td>X</td><td>X</td></tr>
 <tr><td>20240502</td><td>X</td><td>X</td><td></td></tr>
 <tr><td>20240503</td><td>X</td><td>X</td><td>X</td></tr>
@@ -454,13 +451,13 @@ Like the default policies, this policy may also change if the source RFC definit
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Version</th><th>“default”</th><th>“default_fips”</th><th>“default_tls13”</th><th>“rfc9151”</th></tr>
+<tr><th>Version</th><th>“default”</th><th>“default_fips”</th><th>“rfc9151”</th></tr>
 </thead>
 <tbody>
-<tr><td>v1.6.0</td><td>20251014</td><td>20251015</td><td>20240503</td><td>20251013</td></tr>
-<tr><td>v1.5.25</td><td>20240501</td><td>20240502</td><td>20240503</td><td>20250429</td></tr>
-<tr><td>v1.4.16</td><td>20240501</td><td>20240502</td><td>20240503</td><td>(*)</td></tr>
-<tr><td>Older</td><td>20170210</td><td>20240416</td><td>20240417</td><td>(*)</td></tr>
+<tr><td>v1.6.0</td><td>20251014</td><td>20251015</td><td>20251013</td></tr>
+<tr><td>v1.5.25</td><td>20240501</td><td>20240502</td><td>20250429</td></tr>
+<tr><td>v1.4.16</td><td>20240501</td><td>20240502</td><td>(*)</td></tr>
+<tr><td>Older</td><td>20170210</td><td>20240416</td><td>(*)</td></tr>
 </tbody>
 </table>
 </div>
@@ -1155,7 +1152,7 @@ Listening on localhost:8000
 </code></pre>
 <h3 id="security-policy"><a class="header" href="#security-policy">Security Policy</a></h3>
 <p>Post-quantum algorithms are enabled by configuring a security policy (see <a href="#security-policies">Security Policies</a>) that supports post-quantum algorithms.</p>
-<p>“default_pq” is the equivalent of “default_tls13”, but with PQ support. Like the other default policies, “default_pq” may change as a result of library updates. The fixed, numbered equivalent of “default_pq” is currently “20250721”. For previous defaults, see the “Default Policy History” section below.</p>
+<p>Post quantum algorithms are enabled in the “default” policy. For previous defaults, see the “Default Policy History” section below.</p>
 <p>“cnsa_2” is derived from <a href="https://datatracker.ietf.org/doc/draft-becker-cnsa2-tls-profile/">Commercial National Security Algorithm (CNSA) Suite Profile for TLS 1.3</a>. This is a TLS 1.3 PQ only policy that requires pure ML-KEM-1024 for key exchange and ML-DSA-87 for signature and certificate verification.</p>
 <p>“cnsa_1_2_interop” is a transitional policy from CNSA 1.0 / RFC 9151 (non-PQ) to CNSA 2.0 (PQ only). It combines all the supported algorithms in the “cnsa_2” and “rfc9151” (see <a href="#security-policies">Security Policies</a>) policies. Like other default policies, these CNSA policies are subject to the source RFC definition changes.</p>
 <p>Other available PQ policies are compared in the tables below.</p>
@@ -1166,7 +1163,7 @@ Listening on localhost:8000
 <tr><th>Version</th><th>x25519+mlkem768</th><th>secp256r1+mlkem768</th><th>secp384r1+mlkem1024</th><th>mlkem1024</th></tr>
 </thead>
 <tbody>
-<tr><td>default_pq / 20250721</td><td>X</td><td>X</td><td>X</td><td></td></tr>
+<tr><td>default / 20251014</td><td>X</td><td>X</td><td>X</td><td></td></tr>
 <tr><td>20250512</td><td>X</td><td>X</td><td></td><td></td></tr>
 <tr><td>cnsa_2</td><td></td><td></td><td></td><td>X</td></tr>
 <tr><td>cnsa_1_2_interop</td><td></td><td></td><td></td><td>X</td></tr>
@@ -1180,7 +1177,7 @@ Listening on localhost:8000
 <tr><th>Version</th><th>ML-DSA</th><th>ECDSA</th><th>RSA</th><th>RSA-PSS</th><th>Legacy SHA1</th></tr>
 </thead>
 <tbody>
-<tr><td>default_pq / 20250721</td><td>X</td><td>X</td><td>X</td><td>X</td><td></td></tr>
+<tr><td>default / 20251014</td><td>X</td><td>X</td><td>X</td><td>X</td><td></td></tr>
 <tr><td>20250512</td><td>X</td><td>X</td><td>X</td><td>X</td><td></td></tr>
 <tr><td>cnsa_2</td><td>87</td><td></td><td></td><td></td><td></td></tr>
 <tr><td>cnsa_1_2_interop</td><td>87</td><td>X</td><td>X</td><td>X</td><td></td></tr>
@@ -1196,7 +1193,7 @@ Listening on localhost:8000
 <tr><th>Version</th><th>secp256r1</th><th>x25519</th><th>secp384r1</th><th>secp521r1</th><th>DHE</th><th>RSA</th></tr>
 </thead>
 <tbody>
-<tr><td>default_pq / 20250721</td><td>X</td><td>X</td><td>X</td><td>X</td><td></td><td></td></tr>
+<tr><td>default / 20251014</td><td>X</td><td>X</td><td>X</td><td>X</td><td></td><td></td></tr>
 <tr><td>20250512</td><td>X</td><td>X</td><td>X</td><td>X</td><td></td><td></td></tr>
 <tr><td>cnsa_1_2_interop</td><td></td><td></td><td>X</td><td></td><td></td><td></td></tr>
 </tbody>
@@ -1209,7 +1206,7 @@ Listening on localhost:8000
 <tr><th>Version</th><th>AES-CBC</th><th>AES-GCM</th><th>CHACHAPOLY</th><th>3DES</th></tr>
 </thead>
 <tbody>
-<tr><td>default_pq / 20250721</td><td>X</td><td>X</td><td>X</td><td></td></tr>
+<tr><td>default / 20251014</td><td>X</td><td>X</td><td>X</td><td></td></tr>
 <tr><td>20250512</td><td>X</td><td>X</td><td>X</td><td></td></tr>
 <tr><td>cnsa_2</td><td></td><td>X</td><td></td><td></td></tr>
 <tr><td>cnsa_1_2_interop</td><td></td><td>X</td><td></td><td></td></tr>
@@ -1223,7 +1220,7 @@ Listening on localhost:8000
 <tr><th>Version</th><th>1.2</th><th>1.3</th></tr>
 </thead>
 <tbody>
-<tr><td>default_pq / 20250721</td><td>X</td><td>X</td></tr>
+<tr><td>default / 20251014</td><td>X</td><td>X</td></tr>
 <tr><td>20250512</td><td>X</td><td>X</td></tr>
 <tr><td>cnsa_2</td><td></td><td>X</td></tr>
 <tr><td>cnsa_1_2_interop</td><td>X</td><td>X</td></tr>
