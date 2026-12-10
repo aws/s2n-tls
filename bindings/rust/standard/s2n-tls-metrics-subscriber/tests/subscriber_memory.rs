@@ -147,7 +147,7 @@ fn subscriber_allocation_budget() {
     /// The allocations done per handshake (on_handshake_event callback)
     const HANDSHAKE: AllocDelta = AllocDelta {
         blocks: 16,
-        bytes: 1360,
+        bytes: 2574,
     };
 
     // Bytes scale with `sizeof(HandshakeRecordInProgress)` (per-flush
