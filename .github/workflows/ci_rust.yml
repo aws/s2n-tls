@@ -102,7 +102,7 @@ jobs:
         # no-default-features is used because sensitive tests are hidden behind a
         # default "negative" feature. This is because we don't want sensitive tests
         # invoked on the `cargo test --all-features` pattern.
-        run: RUST_LOG=TRACE cargo test --no-default-features --features pq
+        run: RUST_LOG=TRACE cargo test --no-default-features
 
       - name: metrics-subscriber memory test
         working-directory: ${{env.STANDARD_PATH}}/s2n-tls-metrics-subscriber
