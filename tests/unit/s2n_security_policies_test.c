@@ -1075,13 +1075,13 @@ int main(int argc, char **argv)
 
                 const struct s2n_security_policy *pq = NULL;
                 EXPECT_SUCCESS(s2n_find_security_policy_from_version("CloudFront-Upstream-TLS-1-3-2025-PQ", &pq));
-                EXPECT_OK(s2n_test_security_policies_compatible(pq, "default_pq", mldsa87_chain_and_key));
+                EXPECT_OK(s2n_test_security_policies_compatible(pq, "20250721", mldsa87_chain_and_key));
 
                 const struct s2n_security_policy *pq_kx = NULL;
                 EXPECT_SUCCESS(s2n_find_security_policy_from_version("CloudFront-Upstream-TLS-1-3-2025-PQ-KX", &pq_kx));
-                EXPECT_ERROR_WITH_ERRNO(s2n_test_security_policies_compatible(pq_kx, "default_pq", mldsa87_chain_and_key),
+                EXPECT_ERROR_WITH_ERRNO(s2n_test_security_policies_compatible(pq_kx, "20250721", mldsa87_chain_and_key),
                         S2N_ERR_INVALID_SIGNATURE_SCHEME);
-                EXPECT_OK(s2n_test_security_policies_compatible(pq_kx, "default_pq", ecdsa_chain_and_key));
+                EXPECT_OK(s2n_test_security_policies_compatible(pq_kx, "20250721", ecdsa_chain_and_key));
             }
         };
     };
