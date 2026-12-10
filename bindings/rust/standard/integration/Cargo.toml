@@ -16,7 +16,7 @@ no-sensitive-tests = []
 
 # Not all libcryptos support PQ capabilities. Tests relying on PQ functionality
 # can be disabled by turning off this feature.
-pq = [ "s2n-tls/pq" ]
+pq = []
 
 boringssl = ["tls-harness/boringssl"]
 

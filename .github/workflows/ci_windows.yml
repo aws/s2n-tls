@@ -181,12 +181,12 @@ jobs:
           set -eu
           cargo test
 
-      - name: "Feature Tests: Fingerprint, kTLS, QUIC, PQ, and unstable-custom_x509_extensions"
+      - name: "Feature Tests: Fingerprint, kTLS, QUIC, and unstable-custom_x509_extensions"
         shell: msys2 {0}
         working-directory: bindings/rust/extended
         run: |
           set -eu
-          cargo test --features unstable-fingerprint,unstable-ktls,quic,pq,unstable-custom_x509_extensions
+          cargo test --features unstable-fingerprint,unstable-ktls,quic,unstable-custom_x509_extensions
 
       - name: "Feature Test: Renegotiate"
         shell: msys2 {0}
