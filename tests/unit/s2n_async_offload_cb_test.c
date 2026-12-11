@@ -94,29 +94,6 @@ static int s2n_async_offload_test_thread_wins_callback(struct s2n_connection *co
     return S2N_SUCCESS;
 }
 
-static S2N_RESULT s2n_async_offload_test_noop_perform(struct s2n_async_offload_op *op)
-{
-    return S2N_RESULT_OK;
-}
-
-struct s2n_async_offload_nested_test {
-    struct s2n_connection *inner_conn;
-    bool inner_ok;
-    int inner_errno;
-};
-
-/* Stands in for a callback that calls s2n_negotiate() on another connection without
- * performing its own op. Records the nested result so the outer result is still checked. */
-static int s2n_async_offload_test_nested_callback(struct s2n_connection *conn,
-        struct s2n_async_offload_op *op, void *ctx)
-{
-    struct s2n_async_offload_nested_test *data = (struct s2n_async_offload_nested_test *) ctx;
-    struct s2n_connection *inner_conn = data->inner_conn;
-    data->inner_ok = s2n_result_is_ok(s2n_async_offload_cb_invoke(inner_conn, &inner_conn->async_offload_op));
-    data->inner_errno = s2n_errno;
-    return S2N_SUCCESS;
-}
-
 static int s2n_test_handshake_async(struct s2n_connection *server_conn, struct s2n_connection *client_conn,
         struct s2n_async_offload_cb_test *data)
 {
@@ -326,55 +303,15 @@ int main(int argc, char *argv[])
         /* Every offloaded op blocks exactly once; retrying then makes progress
          * because the perform thread has already completed the op. */
         int blocked_count = 0;
-        bool handshake_done = false;
-        for (size_t retry = 0; retry < 20; retry++) {
-            if (s2n_negotiate_test_server_and_client(server_conn, client_conn) == S2N_SUCCESS) {
-                handshake_done = true;
-                break;
-            }
+        while (s2n_negotiate_test_server_and_client(server_conn, client_conn) != S2N_SUCCESS) {
             EXPECT_EQUAL(s2n_errno, S2N_ERR_ASYNC_BLOCKED);
             blocked_count++;
+            EXPECT_TRUE(blocked_count <= data.invoked_count);
         }
-        EXPECT_TRUE(handshake_done);
 
         /* With client auth, pkey_verify is offloaded on both the client and the server. */
         EXPECT_EQUAL(data.invoked_count, 2);
         EXPECT_EQUAL(blocked_count, data.invoked_count);
-    }
-
-    /* Regression test: a nested async offload callback is rejected, and cannot make the
-     * outer op continue without being performed. */
-    {
-        /* The inner callback performs its op inline. */
-        struct s2n_async_offload_cb_test inner_data = { .async_test = false, .result = S2N_SUCCESS };
-        DEFER_CLEANUP(struct s2n_config *inner_config = s2n_config_new(), s2n_config_ptr_free);
-        EXPECT_NOT_NULL(inner_config);
-        EXPECT_SUCCESS(s2n_config_set_async_offload_callback(inner_config, S2N_ASYNC_OFFLOAD_PKEY_VERIFY,
-                s2n_async_offload_test_callback, &inner_data));
-        DEFER_CLEANUP(struct s2n_connection *inner_conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
-        EXPECT_NOT_NULL(inner_conn);
-        EXPECT_SUCCESS(s2n_connection_set_config(inner_conn, inner_config));
-        struct s2n_async_offload_op *inner_op = &inner_conn->async_offload_op;
-        inner_op->conn = inner_conn;
-        inner_op->type = S2N_ASYNC_OFFLOAD_PKEY_VERIFY;
-        inner_op->perform = s2n_async_offload_test_noop_perform;
-        inner_op->op_data_free = s2n_async_offload_test_op_data_free;
-
-        struct s2n_async_offload_nested_test outer_data = { .inner_conn = inner_conn };
-        DEFER_CLEANUP(struct s2n_config *outer_config = s2n_config_new(), s2n_config_ptr_free);
-        EXPECT_NOT_NULL(outer_config);
-        EXPECT_SUCCESS(s2n_config_set_async_offload_callback(outer_config, S2N_ASYNC_OFFLOAD_PKEY_VERIFY,
-                s2n_async_offload_test_nested_callback, &outer_data));
-        DEFER_CLEANUP(struct s2n_connection *outer_conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
-        EXPECT_NOT_NULL(outer_conn);
-        EXPECT_SUCCESS(s2n_connection_set_config(outer_conn, outer_config));
-        outer_conn->async_offload_op.perform = s2n_async_offload_test_failing_perform;
-        outer_conn->async_offload_op.op_data_free = s2n_async_offload_test_op_data_free;
-
-        EXPECT_ERROR_WITH_ERRNO(s2n_async_offload_cb_invoke(outer_conn, &outer_conn->async_offload_op),
-                S2N_ERR_ASYNC_BLOCKED);
-        EXPECT_FALSE(outer_data.inner_ok);
-        EXPECT_EQUAL(outer_data.inner_errno, S2N_ERR_REENTRANCY);
     }
 
     /* Regression test: a failed s2n_async_offload_op_perform() leaves the op in

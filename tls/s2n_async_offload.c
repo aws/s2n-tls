@@ -25,10 +25,13 @@
 #include "utils/s2n_result.h"
 #include "utils/s2n_safety.h"
 
-/* The op whose callback is running on this thread, and whether op_perform() ran inline
- * inside it. These are thread-local, so other threads never see or write them. */
-static __thread struct s2n_async_offload_op *s2n_async_offload_op_in_cb = NULL;
-static __thread bool s2n_async_offload_performed_in_cb = false;
+/* An op performed on another thread must always block s2n_negotiate(), even if it finishes
+ * first. stored_op is the op whose callback is running on this thread, and op_performed_inline
+ * is set when op_perform() is called with that op (inline), on the s2n_negotiate() thread.
+ * A perform on another thread sees its own stored_op (NULL) and never sets the flag.
+ * Both variables are thread-local. */
+static __thread struct s2n_async_offload_op *stored_op = NULL;
+static __thread bool op_performed_inline = false;
 
 S2N_RESULT s2n_async_offload_cb_invoke(struct s2n_connection *conn, struct s2n_async_offload_op *op)
 {
@@ -40,23 +43,20 @@ S2N_RESULT s2n_async_offload_cb_invoke(struct s2n_connection *conn, struct s2n_a
     RESULT_ENSURE_REF(op->perform);
     RESULT_ENSURE_REF(op->op_data_free);
     RESULT_ENSURE(op->async_state == S2N_ASYNC_NOT_INVOKED, S2N_ERR_ASYNC_MORE_THAN_ONE);
-    /* Reject nested callbacks (e.g. the callback negotiates another connection), which
-     * would overwrite the thread-local state of the outer callback. */
-    RESULT_ENSURE(s2n_async_offload_op_in_cb == NULL, S2N_ERR_REENTRANCY);
+    /* Reject nested callbacks (e.g. the callback negotiates another connection) */
+    RESULT_ENSURE(stored_op == NULL, S2N_ERR_REENTRANCY);
 
     op->async_state = S2N_ASYNC_INVOKED;
 
-    s2n_async_offload_op_in_cb = op;
-    s2n_async_offload_performed_in_cb = false;
+    stored_op = op;
+    op_performed_inline = false;
     int cb_result = conn->config->async_offload_cb(conn, op, conn->config->async_offload_ctx);
-    s2n_async_offload_op_in_cb = NULL;
+    stored_op = NULL;
 
     RESULT_ENSURE(cb_result == S2N_SUCCESS, S2N_ERR_CANCELLED);
 
-    /* Continue only if the callback performed the op inline. Otherwise, block s2n_negotiate.
-     * Don't read op->async_state: an offload thread may be writing it.
-     */
-    if (s2n_async_offload_performed_in_cb) {
+    /* Continue only if the callback performed the op inline. Otherwise, block s2n_negotiate. */
+    if (op_performed_inline) {
         return S2N_RESULT_OK;
     }
     RESULT_BAIL(S2N_ERR_ASYNC_BLOCKED);
@@ -74,9 +74,9 @@ int s2n_async_offload_op_perform(struct s2n_async_offload_op *op)
     POSIX_GUARD_RESULT(op->perform(op));
     op->async_state = S2N_ASYNC_COMPLETE;
 
-    /* Called inline from this op's callback, on the s2n_negotiate thread: synchronous case. */
-    if (s2n_async_offload_op_in_cb == op) {
-        s2n_async_offload_performed_in_cb = true;
+    /* Inline from this op's callback, on the s2n_negotiate() thread: synchronous case. */
+    if (stored_op == op) {
+        op_performed_inline = true;
     }
     return S2N_SUCCESS;
 }
