@@ -1198,7 +1198,7 @@ impl Builder {
     /// This API is unstable, and may be removed in a future s2n-tls release. Applications should
     /// use the higher level s2n-tls bindings rather than calling the low-level `s2n_tls_sys` APIs
     /// directly.
-    #[cfg(s2n_tls_external_build)]
+    #[cfg(any(s2n_tls_external_build, feature = "unstable-raw_ptr"))]
     pub fn unstable_as_ptr(&mut self) -> *mut s2n_config {
         self.as_mut_ptr()
     }
@@ -1384,7 +1384,7 @@ mod tests {
     }
 
     /// Test that `config::Builder::unstable_as_ptr()` can be used to call an s2n_tls_sys API.
-    #[cfg(s2n_tls_external_build)]
+    #[cfg(any(s2n_tls_external_build, feature = "unstable-raw_ptr"))]
     #[test]
     fn test_config_unstable_as_ptr() -> Result<(), Error> {
         let mut builder = Config::builder();
