@@ -108,17 +108,21 @@ pub const DEFAULT_TLS13: Policy = policy!("default_tls13");
 #[cfg(any(feature = "unstable-testing", test))]
 pub const TESTING_TLS12: Policy = policy!("20240501");
 
-#[cfg(feature = "pq")]
 pub const TESTING_PQ: Policy = policy!("PQ-TLS-1-0-2021-05-26");
 
-#[cfg(feature = "pq")]
+/// Default policy supporting TLS1.3 and post-quantum key exchange.
+///
+/// # Deprecated
+///
+/// "default_pq" is deprecated. Use [`DEFAULT`], which includes the same ML-KEM
+/// hybrid key exchange groups. If you need ML-DSA signatures, choose a versioned
+/// policy from the s2n-tls usage guide:
+/// <https://aws.github.io/s2n-tls/usage-guide/ch06-security-policies.html>
+#[deprecated(
+    since = "0.3.50",
+    note = "use `DEFAULT`, which includes ML-KEM hybrid key exchange, or a versioned policy"
+)]
 pub const DEFAULT_PQ: Policy = policy!("default_pq");
 
-pub const ALL_POLICIES: &[Policy] = &[
-    DEFAULT,
-    DEFAULT_TLS13,
-    #[cfg(feature = "pq")]
-    TESTING_PQ,
-    #[cfg(feature = "pq")]
-    DEFAULT_PQ,
-];
+#[allow(deprecated)]
+pub const ALL_POLICIES: &[Policy] = &[DEFAULT, DEFAULT_TLS13, TESTING_PQ, DEFAULT_PQ];

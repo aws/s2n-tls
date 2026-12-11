@@ -62,10 +62,10 @@ jobs:
         working-directory: ${{env.STANDARD_PATH}}
         run: cargo test
 
-      - name: "Feature Tests: Fingerprint, kTLS, QUIC, PQ, and unstable-custom_x509_extensions"
+      - name: "Feature Tests: Fingerprint, kTLS, QUIC, and unstable-custom_x509_extensions"
         working-directory: ${{env.ROOT_PATH}}
         # Test all features except for FIPS, which is tested separately.
-        run: cargo test --features unstable-fingerprint,unstable-ktls,quic,pq,unstable-custom_x509_extensions
+        run: cargo test --features unstable-fingerprint,unstable-ktls,quic,unstable-custom_x509_extensions
 
       - name: "Feature Test: Renegotiate"
         working-directory: ${{env.ROOT_PATH}}
@@ -102,7 +102,7 @@ jobs:
         # no-default-features is used because sensitive tests are hidden behind a
         # default "negative" feature. This is because we don't want sensitive tests
         # invoked on the `cargo test --all-features` pattern.
-        run: RUST_LOG=TRACE cargo test --no-default-features --features pq
+        run: RUST_LOG=TRACE cargo test --no-default-features
 
       - name: metrics-subscriber memory test
         working-directory: ${{env.STANDARD_PATH}}/s2n-tls-metrics-subscriber
