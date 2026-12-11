@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! This test verifies that the most recent released version of
-//! s2n-tls-metrics-subscriber (currently 0.0.7) builds and runs against the
+//! s2n-tls-metrics-subscriber (currently 0.0.8) builds and runs against the
 //! mainline s2n-tls bindings.
 //!
 //! If this file fails to compile, it means mainline has broken backward
@@ -41,7 +41,7 @@ impl TelemetrySink for VecSink {
     }
 }
 
-/// The released s2n-tls-metrics-subscriber 0.0.7 must build and run
+/// The released s2n-tls-metrics-subscriber 0.0.8 must build and run
 /// a handshake against mainline s2n-tls bindings.
 #[test]
 fn old_event_subscriber_builds() {
