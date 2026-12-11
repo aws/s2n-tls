@@ -25,6 +25,7 @@
 #include "crypto/s2n_pq.h"
 #include "error/s2n_errno.h"
 #include "stuffer/s2n_stuffer.h"
+#include "tls/extensions/s2n_client_key_share.h"
 #include "tls/extensions/s2n_client_server_name.h"
 #include "tls/extensions/s2n_client_supported_groups.h"
 #include "tls/extensions/s2n_extension_list.h"
@@ -1066,6 +1067,36 @@ int s2n_client_hello_get_supported_groups(struct s2n_client_hello *ch, uint16_t 
     }
 
     *groups_count_out = supported_groups_count;
+
+    return S2N_SUCCESS;
+}
+
+int s2n_client_hello_get_key_share_groups(struct s2n_client_hello *ch, uint16_t *groups,
+        uint16_t groups_count_max, uint16_t *groups_count_out)
+{
+    POSIX_ENSURE_REF(groups_count_out);
+    *groups_count_out = 0;
+    POSIX_ENSURE_REF(ch);
+    POSIX_ENSURE_REF(groups);
+
+    s2n_parsed_extension *key_share_extension = NULL;
+    POSIX_GUARD(s2n_client_hello_get_parsed_extension(S2N_EXTENSION_KEY_SHARE, &ch->extensions, &key_share_extension));
+    POSIX_ENSURE_REF(key_share_extension);
+
+    struct s2n_stuffer extension_stuffer = { 0 };
+    POSIX_GUARD(s2n_stuffer_init_written(&extension_stuffer, &key_share_extension->extension));
+
+    /* Validate the whole list before writing, so that a failed call leaves `groups` untouched */
+    uint16_t key_share_groups_count = 0;
+    POSIX_GUARD_RESULT(s2n_client_key_share_parse_count(&extension_stuffer, &key_share_groups_count));
+    POSIX_ENSURE(key_share_groups_count <= groups_count_max, S2N_ERR_INSUFFICIENT_MEM_SIZE);
+
+    for (size_t i = 0; i < key_share_groups_count; i++) {
+        struct s2n_blob key_share = { 0 };
+        POSIX_GUARD_RESULT(s2n_client_key_share_parse_entry(&extension_stuffer, &groups[i], &key_share));
+    }
+
+    *groups_count_out = key_share_groups_count;
 
     return S2N_SUCCESS;
 }

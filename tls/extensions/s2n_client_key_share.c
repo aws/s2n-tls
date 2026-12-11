@@ -259,6 +259,57 @@ static int s2n_client_key_share_send(struct s2n_connection *conn, struct s2n_stu
     return S2N_SUCCESS;
 }
 
+S2N_RESULT s2n_client_key_share_validate_list_size(struct s2n_stuffer *extension)
+{
+    RESULT_ENSURE_REF(extension);
+
+    uint16_t key_shares_size = 0;
+    RESULT_GUARD_POSIX(s2n_stuffer_read_uint16(extension, &key_shares_size));
+    RESULT_ENSURE(s2n_stuffer_data_available(extension) == key_shares_size, S2N_ERR_BAD_MESSAGE);
+
+    return S2N_RESULT_OK;
+}
+
+S2N_RESULT s2n_client_key_share_parse_entry(struct s2n_stuffer *extension, uint16_t *named_group,
+        struct s2n_blob *key_share)
+{
+    RESULT_ENSURE_REF(extension);
+    RESULT_ENSURE_REF(named_group);
+    RESULT_ENSURE_REF(key_share);
+
+    RESULT_GUARD_POSIX(s2n_stuffer_read_uint16(extension, named_group));
+
+    uint16_t share_size = 0;
+    RESULT_GUARD_POSIX(s2n_stuffer_read_uint16(extension, &share_size));
+    RESULT_ENSURE(s2n_stuffer_data_available(extension) >= share_size, S2N_ERR_BAD_MESSAGE);
+
+    RESULT_GUARD_POSIX(s2n_blob_init(key_share, s2n_stuffer_raw_read(extension, share_size), share_size));
+
+    return S2N_RESULT_OK;
+}
+
+S2N_RESULT s2n_client_key_share_parse_count(struct s2n_stuffer *extension, uint16_t *count)
+{
+    RESULT_ENSURE_REF(count);
+    *count = 0;
+    RESULT_ENSURE_REF(extension);
+
+    RESULT_GUARD(s2n_client_key_share_validate_list_size(extension));
+    const uint32_t list_size = s2n_stuffer_data_available(extension);
+
+    uint16_t entries_count = 0;
+    while (s2n_stuffer_data_available(extension) > 0) {
+        uint16_t named_group = 0;
+        struct s2n_blob key_share = { 0 };
+        RESULT_GUARD(s2n_client_key_share_parse_entry(extension, &named_group, &key_share));
+        entries_count++;
+    }
+    RESULT_GUARD_POSIX(s2n_stuffer_rewind_read(extension, list_size));
+
+    *count = entries_count;
+    return S2N_RESULT_OK;
+}
+
 static int s2n_client_key_share_parse_ecc(struct s2n_stuffer *key_share, const struct s2n_ecc_named_curve *curve,
         struct s2n_ecc_evp_params *ecc_params)
 {
@@ -469,24 +520,16 @@ static int s2n_client_key_share_recv(struct s2n_connection *conn, struct s2n_stu
     POSIX_ENSURE_REF(conn);
     POSIX_ENSURE_REF(extension);
 
-    uint16_t key_shares_size = 0;
-    POSIX_GUARD(s2n_stuffer_read_uint16(extension, &key_shares_size));
-    POSIX_ENSURE(s2n_stuffer_data_available(extension) == key_shares_size, S2N_ERR_BAD_MESSAGE);
+    POSIX_GUARD_RESULT(s2n_client_key_share_validate_list_size(extension));
 
-    uint16_t named_group = 0, share_size = 0;
+    uint16_t named_group = 0;
     struct s2n_blob key_share_blob = { 0 };
     struct s2n_stuffer key_share = { 0 };
 
     uint16_t keyshare_count = 0;
     while (s2n_stuffer_data_available(extension) > 0) {
-        POSIX_GUARD(s2n_stuffer_read_uint16(extension, &named_group));
-        POSIX_GUARD(s2n_stuffer_read_uint16(extension, &share_size));
-        POSIX_ENSURE(s2n_stuffer_data_available(extension) >= share_size, S2N_ERR_BAD_MESSAGE);
-
-        POSIX_GUARD(s2n_blob_init(&key_share_blob,
-                s2n_stuffer_raw_read(extension, share_size), share_size));
-        POSIX_GUARD(s2n_stuffer_init(&key_share, &key_share_blob));
-        POSIX_GUARD(s2n_stuffer_skip_write(&key_share, share_size));
+        POSIX_GUARD_RESULT(s2n_client_key_share_parse_entry(extension, &named_group, &key_share_blob));
+        POSIX_GUARD(s2n_stuffer_init_written(&key_share, &key_share_blob));
         keyshare_count++;
 
         /* The second ClientHello replaces the first, so only the first one lists
