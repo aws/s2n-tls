@@ -452,5 +452,56 @@ int main(int argc, char **argv)
         EXPECT_EQUAL(cache.kx_hint, TLS_EC_CURVE_SECP_256_R1);
     };
 
+    /* Test: the kx hint is not learned if the server fails authentication */
+    {
+        /* The cache is empty, so the client starts without a kx hint */
+        struct s2n_test_cache cache = { 0 };
+        DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new_minimal(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(client_config);
+        /* The client trusts a CA that did not issue the server's certificate */
+        EXPECT_SUCCESS(s2n_config_set_verification_ca_location(client_config, S2N_DEFAULT_ECDSA_TEST_CERT_CHAIN, NULL));
+        EXPECT_SUCCESS(s2n_config_set_set_kx_hint_cb(client_config, s2n_test_set_kx_hint_cb, &cache));
+        EXPECT_SUCCESS(s2n_config_set_store_kx_hint_cb(client_config, s2n_test_store_kx_hint_cb, &cache));
+
+        DEFER_CLEANUP(struct s2n_connection *client = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(client);
+        EXPECT_SUCCESS(s2n_connection_set_config(client, client_config));
+        EXPECT_SUCCESS(s2n_set_server_name(client, "localhost"));
+        /* Without a kx hint, the client sends a key share for its default curve, secp256r1.
+         * It also lists secp384r1 in supported_groups.
+         */
+        client->security_policy_override = &client_policy;
+
+        DEFER_CLEANUP(struct s2n_connection *server = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(server);
+        EXPECT_SUCCESS(s2n_connection_set_config(server, server_config));
+        /* The server only supports secp384r1. The ClientHello has no key share for it,
+         * so the server sends a HelloRetryRequest asking for secp384r1.
+         */
+        server->security_policy_override = &server_policy;
+
+        DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+        EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+        EXPECT_OK(s2n_connections_set_io_stuffer_pair(client, server, &io_pair));
+
+        /* The handshake fails because the client can't authenticate the server.
+         * The server's certificate is not issued by a CA the client trusts.
+         */
+        EXPECT_FAILURE_WITH_ERRNO(s2n_negotiate_test_server_and_client(server, client), S2N_ERR_CERT_UNTRUSTED);
+        EXPECT_FALSE(s2n_handshake_is_complete(client));
+
+        /* The HelloRetryRequest makes the server's group differ from the client's default.
+         * So a negotiated secp384r1 can only come from the server's choice, and the client
+         * had a group to learn before it rejected the server's certificate.
+         */
+        EXPECT_TRUE(s2n_is_hello_retry_handshake(client));
+        EXPECT_EQUAL(client->kex_params.server_ecc_evp_params.negotiated_curve, &s2n_ecc_curve_secp384r1);
+
+        /* The client did not store the server's group as a kx hint, because the server failed authentication */
+        EXPECT_EQUAL(cache.set_kx_hint_calls, 1);
+        EXPECT_EQUAL(cache.store_kx_hint_calls, 0);
+        EXPECT_EQUAL(cache.kx_hint, 0);
+    };
+
     END_TEST();
 }
