@@ -41,7 +41,7 @@
 
 /* clang-format off */
 struct s2n_handshake_action {
-    uint8_t record_type;
+    s2n_record_type record_type;
     uint8_t message_type;
     char writer;                /* 'S' or 'C' for server or client, 'B' for both */
     int (*handler[2]) (struct s2n_connection * conn);
@@ -1209,7 +1209,7 @@ const char *s2n_connection_get_handshake_type_name(struct s2n_connection *conn)
     return names[handshake_type];
 }
 
-S2N_RESULT s2n_handshake_message_send(struct s2n_connection *conn, uint8_t content_type, s2n_blocked_status *blocked)
+S2N_RESULT s2n_handshake_message_send(struct s2n_connection *conn, s2n_record_type content_type, s2n_blocked_status *blocked)
 {
     RESULT_ENSURE_REF(conn);
     struct s2n_stuffer *in = &conn->handshake.io;
@@ -1250,7 +1250,7 @@ S2N_RESULT s2n_handshake_message_send(struct s2n_connection *conn, uint8_t conte
  */
 static int s2n_handshake_write_io(struct s2n_connection *conn)
 {
-    uint8_t record_type = EXPECTED_RECORD_TYPE(conn);
+    s2n_record_type record_type = EXPECTED_RECORD_TYPE(conn);
     s2n_blocked_status blocked = S2N_NOT_BLOCKED;
 
     /* Populate handshake.io with header/payload for the current state, once.
@@ -1406,7 +1406,7 @@ static S2N_RESULT s2n_handshake_app_data_recv(struct s2n_connection *conn)
     RESULT_BAIL(S2N_ERR_BAD_MESSAGE);
 }
 
-static int s2n_handshake_message_process(struct s2n_connection *conn, uint8_t record_type)
+static int s2n_handshake_message_process(struct s2n_connection *conn, s2n_record_type record_type)
 {
     POSIX_ENSURE_REF(conn);
 
@@ -1492,7 +1492,7 @@ static int s2n_handshake_message_process(struct s2n_connection *conn, uint8_t re
  */
 static int s2n_handshake_read_io(struct s2n_connection *conn)
 {
-    uint8_t record_type = 0;
+    s2n_record_type record_type = 0;
     int isSSLv2 = 0;
 
     /* Fill conn->in stuffer necessary for the handshake.

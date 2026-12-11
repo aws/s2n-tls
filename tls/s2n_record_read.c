@@ -28,7 +28,7 @@
 
 int s2n_sslv2_record_header_parse(
         struct s2n_connection *conn,
-        uint8_t *record_type,
+        s2n_record_type *record_type,
         uint8_t *client_protocol_version,
         uint16_t *fragment_length)
 {
@@ -76,7 +76,9 @@ int s2n_sslv2_record_header_parse(
      * This is always '1', matching the ClientHello msg_type used by later
      * handshake messages.
      */
-    POSIX_GUARD(s2n_stuffer_read_uint8(header_in, record_type));
+    uint8_t msg_type = 0;
+    POSIX_GUARD(s2n_stuffer_read_uint8(header_in, &msg_type));
+    *record_type = msg_type;
 
     /*
      * The second field of an SSLv2 ClientHello is the version.
@@ -186,7 +188,7 @@ int s2n_record_header_parse(
  *
  * This function is specific to TLS 1.3 to avoid changing the behavior
  * of existing interpretation of TLS 1.2 alerts. */
-static bool s2n_is_tls13_plaintext_content(struct s2n_connection *conn, uint8_t content_type)
+static bool s2n_is_tls13_plaintext_content(struct s2n_connection *conn, s2n_record_type content_type)
 {
     if (conn->actual_protocol_version != S2N_TLS13) {
         return false;
@@ -319,8 +321,11 @@ int s2n_record_parse(struct s2n_connection *conn)
     return 0;
 }
 
-int s2n_tls13_parse_record_type(struct s2n_stuffer *stuffer, uint8_t *record_type)
+int s2n_tls13_parse_record_type(struct s2n_stuffer *stuffer, s2n_record_type *record_type)
 {
+    POSIX_ENSURE_REF(record_type);
+    *record_type = 0;
+
     uint32_t bytes_left = s2n_stuffer_data_available(stuffer);
 
     /* From rfc8446 Section 5.4
@@ -342,17 +347,18 @@ int s2n_tls13_parse_record_type(struct s2n_stuffer *stuffer, uint8_t *record_typ
      * If zero, treat as padding, keep reading and wiping from the back
      * until a non-zero value is found
      */
-    *record_type = 0;
-    while (*record_type == 0) {
+    uint8_t type_byte = 0;
+    while (type_byte == 0) {
         /* back the cursor by one to read off the last byte */
         POSIX_GUARD(s2n_stuffer_rewind_read(stuffer, 1));
 
         /* set the record type */
-        POSIX_GUARD(s2n_stuffer_read_uint8(stuffer, record_type));
+        POSIX_GUARD(s2n_stuffer_read_uint8(stuffer, &type_byte));
 
         /* wipe the last byte at the end of the stuffer */
         POSIX_GUARD(s2n_stuffer_wipe_n(stuffer, 1));
     }
+    *record_type = type_byte;
 
     /* only the original plaintext should remain */
     /* now reset the read cursor at where it should be */
