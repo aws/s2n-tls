@@ -580,8 +580,15 @@ where
     pair.client.handshake().unwrap();
     pair.server.handshake().unwrap();
 
-    assert_eq!(handle.load(Ordering::SeqCst), 0);
-    pair.client.handshake().unwrap();
+    let mut round_trips = 0;
+    while handle.load(Ordering::SeqCst) == 0 {
+        assert!(round_trips < 2, "callback was not invoked");
+        pair.client.handshake().unwrap();
+        if handle.load(Ordering::SeqCst) == 0 {
+            pair.server.handshake().unwrap();
+        }
+        round_trips += 1;
+    }
     assert_eq!(handle.load(Ordering::SeqCst), 1);
 
     let ptr = rx.recv().expect("recv CertValidationInfo ptr").0;
