@@ -169,6 +169,94 @@ int main(int argc, char **argv)
             EXPECT_SUCCESS(s2n_cert_chain_and_key_free(tls13_chain_and_key));
         };
 
+        /* A HelloRetryRequest without a key_share extension is only valid if it includes a cookie */
+        for (size_t include_cookie = 0; include_cookie <= 1; include_cookie++) {
+            /* The HelloRetryRequest only includes the supported_versions extension,
+             * and optionally a cookie extension (0x002C) with the cookie 01020304 */
+            const char *hrr_hex = "0303CF21AD74E59A6111BE1D8C021E65B891C2A211167ABB8C5E079E09E2C8A8339C00130100"
+                                  "0006002B00020304";
+            const char *hrr_with_cookie_hex = "0303CF21AD74E59A6111BE1D8C021E65B891C2A211167ABB8C5E079E09E2C8A8339C00130100"
+                                              "0010002B00020304002C0006000401020304";
+            const uint8_t cookie[] = { 0x01, 0x02, 0x03, 0x04 };
+
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_SUCCESS(s2n_config_set_cipher_preferences(config, "default_pq"));
+
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+
+            /* ClientHello 1 */
+            EXPECT_SUCCESS(s2n_handshake_write_header(&conn->handshake.io, TLS_CLIENT_HELLO));
+            EXPECT_SUCCESS(s2n_client_hello_send(conn));
+            EXPECT_SUCCESS(s2n_handshake_finish_header(&conn->handshake.io));
+            uint32_t first_size = s2n_stuffer_data_available(&conn->handshake.io);
+            uint8_t *first_raw = s2n_stuffer_raw_read(&conn->handshake.io, first_size);
+            EXPECT_NOT_NULL(first_raw);
+            DEFER_CLEANUP(struct s2n_client_hello *first_client_hello = NULL, s2n_client_hello_free);
+            EXPECT_NOT_NULL(first_client_hello = s2n_client_hello_parse_message(first_raw, first_size));
+
+            EXPECT_SUCCESS(s2n_stuffer_wipe(&conn->handshake.io));
+            conn->session_id_len = 0; /* Wipe the session id to match the HRR hex */
+
+            DEFER_CLEANUP(struct s2n_stuffer hrr = { 0 }, s2n_stuffer_free);
+            EXPECT_OK(s2n_stuffer_alloc_from_hex(&hrr, include_cookie ? hrr_with_cookie_hex : hrr_hex));
+            EXPECT_SUCCESS(s2n_stuffer_copy(&hrr, &conn->handshake.io, s2n_stuffer_data_available(&hrr)));
+            conn->handshake.message_number = HELLO_RETRY_MSG_NO;
+            EXPECT_SUCCESS(s2n_server_hello_parse(conn));
+            conn->actual_protocol_version_established = 1;
+            EXPECT_SUCCESS(s2n_conn_set_handshake_type(conn));
+
+            /* The HelloRetryRequest did not select a group */
+            EXPECT_NULL(conn->kex_params.server_ecc_evp_params.negotiated_curve);
+            EXPECT_NULL(conn->kex_params.server_kem_group_params.kem_group);
+
+            if (!include_cookie) {
+                /* Nothing would change in the second ClientHello */
+                EXPECT_FAILURE_WITH_ERRNO(s2n_server_hello_retry_recv(conn), S2N_ERR_INVALID_HELLO_RETRY);
+                continue;
+            }
+
+            EXPECT_SUCCESS(s2n_server_hello_retry_recv(conn));
+
+            /* ClientHello 2 */
+            EXPECT_SUCCESS(s2n_stuffer_wipe(&conn->handshake.io));
+            EXPECT_SUCCESS(s2n_handshake_write_header(&conn->handshake.io, TLS_CLIENT_HELLO));
+            EXPECT_SUCCESS(s2n_client_hello_send(conn));
+            EXPECT_SUCCESS(s2n_handshake_finish_header(&conn->handshake.io));
+            uint32_t second_size = s2n_stuffer_data_available(&conn->handshake.io);
+            uint8_t *second_raw = s2n_stuffer_raw_read(&conn->handshake.io, second_size);
+            EXPECT_NOT_NULL(second_raw);
+            DEFER_CLEANUP(struct s2n_client_hello *second_client_hello = NULL, s2n_client_hello_free);
+            EXPECT_NOT_NULL(second_client_hello = s2n_client_hello_parse_message(second_raw, second_size));
+
+            /* The second ClientHello includes the cookie */
+            uint8_t cookie_extension[sizeof(cookie) + sizeof(uint16_t)] = { 0 };
+            EXPECT_EQUAL(s2n_client_hello_get_extension_by_id(second_client_hello, TLS_EXTENSION_COOKIE,
+                                 cookie_extension, sizeof(cookie_extension)),
+                    sizeof(cookie_extension));
+            EXPECT_BYTEARRAY_EQUAL(cookie_extension + sizeof(uint16_t), cookie, sizeof(cookie));
+
+            /* The second ClientHello sends the same key shares as the first ClientHello */
+            ssize_t key_share_size = s2n_client_hello_get_extension_length(first_client_hello, TLS_EXTENSION_KEY_SHARE);
+            EXPECT_TRUE(key_share_size > 0);
+            EXPECT_EQUAL(s2n_client_hello_get_extension_length(second_client_hello, TLS_EXTENSION_KEY_SHARE), key_share_size);
+
+            DEFER_CLEANUP(struct s2n_blob first_key_share = { 0 }, s2n_free);
+            DEFER_CLEANUP(struct s2n_blob second_key_share = { 0 }, s2n_free);
+            EXPECT_SUCCESS(s2n_alloc(&first_key_share, key_share_size));
+            EXPECT_SUCCESS(s2n_alloc(&second_key_share, key_share_size));
+            EXPECT_EQUAL(s2n_client_hello_get_extension_by_id(first_client_hello, TLS_EXTENSION_KEY_SHARE,
+                                 first_key_share.data, first_key_share.size),
+                    key_share_size);
+            EXPECT_EQUAL(s2n_client_hello_get_extension_by_id(second_client_hello, TLS_EXTENSION_KEY_SHARE,
+                                 second_key_share.data, second_key_share.size),
+                    key_share_size);
+            S2N_BLOB_EXPECT_EQUAL(first_key_share, second_key_share);
+        }
+
         {
             const struct s2n_security_policy test_security_policy = {
                 .minimum_protocol_version = S2N_SSLv3,
