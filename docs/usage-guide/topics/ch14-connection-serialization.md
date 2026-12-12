@@ -59,3 +59,15 @@ To deserialize the connection, call `s2n_connection_deserialize()`. Note that a 
 Connection Serialization is backwards compatible, but not forwards compatible. This means that a new version of s2n-tls can deserialize old formats, but an old version of s2n-tls can not deserialize new formats.
 
 The serialization version controls what format is written, and the library version controls what formats can be read. To avoid deserialization failures every host in a fleet should support reading a new format before any hosts begin writing that format.
+
+## Serialization Versions
+
+### `S2N_SERIALIZED_CONN_V1`
+The original format. It contains the protocol version, cipher suite, sequence numbers, maximum fragment length, and the secrets needed to continue encrypting and decrypting records.
+
+### `S2N_SERIALIZED_CONN_V2`
+Adds the TLS1.3 session ticket state of a server connection: the number of session tickets already sent, and, if the connection was established by resuming a session, the time when its keying material expires. TLS1.2 connections are serialized identically to `S2N_SERIALIZED_CONN_V1`.
+
+A TLS1.3 server derives the secret of each session ticket from the connection's resumption secret and the number of tickets it has already sent. A connection deserialized from `S2N_SERIALIZED_CONN_V1` starts counting tickets from zero, so a ticket it sends can share its secret with a ticket sent before serialization. It also does not apply the keying material lifetime set with `s2n_connection_set_server_keying_material_lifetime()` to the keying material of a resumed session. TLS1.3 servers that send session tickets after deserialization should use `S2N_SERIALIZED_CONN_V2`.
+
+Tickets sent before serialization count towards the initial ticket count of the deserialized connection (see `s2n_config_set_initial_ticket_count()`), so a deserialized connection does not send them again. Use `s2n_connection_add_new_tickets_to_send()` to send more tickets.

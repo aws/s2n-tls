@@ -390,6 +390,14 @@ struct s2n_connection {
     uint16_t tickets_to_send;
     uint16_t tickets_sent;
 
+    /* Absolute time (in nanoseconds since the epoch) when the keying material of
+     * a deserialized TLS1.3 connection expires, or 0 if not limited.
+     * A deserialized connection has no chosen_psk, so this carries the expiration
+     * of the resumption PSK that the original connection was established with.
+     * See s2n_psk_get_keying_material_expiration.
+     */
+    uint64_t deserialized_keying_material_expiration;
+
     s2n_early_data_state early_data_state;
     uint32_t server_max_early_data_size;
     struct s2n_blob server_early_data_context;

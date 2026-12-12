@@ -4021,7 +4021,18 @@ S2N_API int s2n_config_get_supported_groups(struct s2n_config *config, uint16_t 
  */
 typedef enum {
     S2N_SERIALIZED_CONN_NONE = 0,
-    S2N_SERIALIZED_CONN_V1 = 1
+    S2N_SERIALIZED_CONN_V1 = 1,
+    /**
+     * Adds the TLS1.3 session ticket state of a server connection: the number of
+     * tickets already sent, and the expiration of the keying material when the
+     * connection was established by resuming a session. Without that state, a
+     * deserialized TLS1.3 server connection that sends session tickets may derive
+     * the same ticket secret as a ticket sent before serialization, and does not
+     * enforce the limit set with `s2n_connection_set_server_keying_material_lifetime()`.
+     *
+     * TLS1.2 connections are serialized identically to S2N_SERIALIZED_CONN_V1.
+     */
+    S2N_SERIALIZED_CONN_V2 = 2
 } s2n_serialization_version;
 
 /**
@@ -4031,6 +4042,12 @@ typedef enum {
  * during the handshake will be available wherever the connection is deserialized. Applications may
  * need to update this version to pick up new features, since versioning may disable newer TLS
  * features to ensure compatibility.
+ *
+ * @note A version of s2n-tls can deserialize every version it can write, but older versions of
+ * s2n-tls can not deserialize newer versions. Every host that deserializes connections must
+ * support a version before any host begins serializing connections with it.
+ * @note A TLS1.3 server connection that will send session tickets after it is deserialized
+ * should use S2N_SERIALIZED_CONN_V2 or later. See `s2n_serialization_version`.
  *
  * @param config A pointer to the config object.
  * @param version The requested version.

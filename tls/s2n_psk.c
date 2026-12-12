@@ -718,12 +718,40 @@ int s2n_connection_get_negotiated_psk_identity(struct s2n_connection *conn, uint
     return S2N_SUCCESS;
 }
 
+/* The keying material of a connection only expires if the connection was established
+ * by resuming a session. That is either known from the resumption PSK chosen during the
+ * handshake or, for a deserialized connection, restored from the serialized connection.
+ */
+S2N_RESULT s2n_psk_get_keying_material_expiration(struct s2n_connection *conn, bool *expires,
+        uint64_t *expiration)
+{
+    RESULT_ENSURE_REF(conn);
+    RESULT_ENSURE_REF(expires);
+    RESULT_ENSURE_REF(expiration);
+
+    *expires = false;
+    *expiration = 0;
+
+    struct s2n_psk *chosen_psk = conn->psk_params.chosen_psk;
+    if (chosen_psk && chosen_psk->type == S2N_PSK_TYPE_RESUMPTION) {
+        *expires = true;
+        *expiration = chosen_psk->keying_material_expiration;
+    } else if (conn->deserialized_keying_material_expiration) {
+        *expires = true;
+        *expiration = conn->deserialized_keying_material_expiration;
+    }
+
+    return S2N_RESULT_OK;
+}
+
 S2N_RESULT s2n_psk_validate_keying_material(struct s2n_connection *conn)
 {
     RESULT_ENSURE_REF(conn);
 
-    struct s2n_psk *chosen_psk = conn->psk_params.chosen_psk;
-    if (!chosen_psk || chosen_psk->type != S2N_PSK_TYPE_RESUMPTION) {
+    bool expires = false;
+    uint64_t expiration = 0;
+    RESULT_GUARD(s2n_psk_get_keying_material_expiration(conn, &expires, &expiration));
+    if (!expires) {
         return S2N_RESULT_OK;
     }
 
@@ -735,7 +763,7 @@ S2N_RESULT s2n_psk_validate_keying_material(struct s2n_connection *conn)
 
     uint64_t current_time = 0;
     RESULT_GUARD(s2n_config_wall_clock(conn->config, &current_time));
-    RESULT_ENSURE(chosen_psk->keying_material_expiration > current_time + min_lifetime, S2N_ERR_KEYING_MATERIAL_EXPIRED);
+    RESULT_ENSURE(expiration > current_time + min_lifetime, S2N_ERR_KEYING_MATERIAL_EXPIRED);
 
     return S2N_RESULT_OK;
 }

@@ -99,9 +99,19 @@ static S2N_RESULT s2n_generate_ticket_lifetime(struct s2n_connection *conn, uint
     if (conn->actual_protocol_version == S2N_TLS13) {
         uint32_t key_material_lifetime = conn->server_keying_material_lifetime;
         struct s2n_psk *chosen_psk = conn->psk_params.chosen_psk;
+        uint64_t expiration = 0;
+        bool expires = false;
+        /* Any chosen PSK limits the lifetime, not only resumption PSKs.
+         * Without a chosen PSK, a deserialized connection may still be limited. */
         if (chosen_psk) {
-            RESULT_ENSURE_GTE(chosen_psk->keying_material_expiration, now);
-            uint32_t psk_key_material_lifetime = (chosen_psk->keying_material_expiration - now) / ONE_SEC_IN_NANOS;
+            expires = true;
+            expiration = chosen_psk->keying_material_expiration;
+        } else {
+            RESULT_GUARD(s2n_psk_get_keying_material_expiration(conn, &expires, &expiration));
+        }
+        if (expires) {
+            RESULT_ENSURE_GTE(expiration, now);
+            uint32_t psk_key_material_lifetime = (expiration - now) / ONE_SEC_IN_NANOS;
             key_material_lifetime = S2N_MIN(key_material_lifetime, psk_key_material_lifetime);
         }
         min_lifetime = S2N_MIN(min_lifetime, key_material_lifetime);

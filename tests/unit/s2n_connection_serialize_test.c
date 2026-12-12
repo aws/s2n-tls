@@ -65,6 +65,23 @@ static S2N_RESULT s2n_ticket_pickup(struct s2n_connection *conn, struct s2n_blob
     return S2N_RESULT_OK;
 }
 
+static uint64_t s2n_test_time_ns = 0;
+
+static int s2n_test_wall_clock(void *data, uint64_t *nanoseconds)
+{
+    *nanoseconds = s2n_test_time_ns;
+    return S2N_SUCCESS;
+}
+
+static S2N_RESULT s2n_test_serialize_to_blob(struct s2n_connection *conn, struct s2n_blob *serialized)
+{
+    uint32_t length = 0;
+    RESULT_GUARD_POSIX(s2n_connection_serialization_length(conn, &length));
+    RESULT_GUARD_POSIX(s2n_realloc(serialized, length));
+    RESULT_GUARD_POSIX(s2n_connection_serialize(conn, serialized->data, serialized->size));
+    return S2N_RESULT_OK;
+}
+
 static int s2n_test_reneg_cb(struct s2n_connection *conn, void *context,
         s2n_renegotiate_response *response)
 {
@@ -1342,6 +1359,337 @@ int main(int argc, char **argv)
 
         EXPECT_FAILURE_WITH_ERRNO(s2n_process_alert_fragment(new_client_conn), S2N_ERR_ALERT);
         EXPECT_TRUE(s2n_connection_check_io_status(new_client_conn, S2N_IO_CLOSED));
+    };
+
+
+    /* S2N_SERIALIZED_CONN_V2 */
+    {
+        /* Only S2N_SERIALIZED_CONN_V1 and S2N_SERIALIZED_CONN_V2 can be set */
+        {
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_SUCCESS(s2n_config_set_serialization_version(config, S2N_SERIALIZED_CONN_V2));
+            EXPECT_EQUAL(config->serialized_connection_version, S2N_SERIALIZED_CONN_V2);
+            EXPECT_FAILURE_WITH_ERRNO(s2n_config_set_serialization_version(config, S2N_SERIALIZED_CONN_V2 + 1),
+                    S2N_ERR_INVALID_ARGUMENT);
+            EXPECT_EQUAL(config->serialized_connection_version, S2N_SERIALIZED_CONN_V2);
+        };
+
+        /* TLS1.2 connections are serialized identically to S2N_SERIALIZED_CONN_V1, apart from the version */
+        {
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_SUCCESS(s2n_config_set_cipher_preferences(config, "20240501"));
+            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config, chain_and_key));
+            EXPECT_SUCCESS(s2n_config_disable_x509_verification(config));
+            EXPECT_SUCCESS(s2n_config_set_serialization_version(config, S2N_SERIALIZED_CONN_V2));
+
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+            DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server_conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(client_conn, config));
+            EXPECT_SUCCESS(s2n_connection_set_config(server_conn, config));
+
+            DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+            EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+            EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, server_conn, &io_pair));
+            EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server_conn, client_conn));
+            EXPECT_EQUAL(server_conn->actual_protocol_version, S2N_TLS12);
+
+            DEFER_CLEANUP(struct s2n_blob serialized = { 0 }, s2n_free);
+            EXPECT_OK(s2n_test_serialize_to_blob(server_conn, &serialized));
+            EXPECT_EQUAL(serialized.size, S2N_SERIALIZED_CONN_TLS12_SIZE);
+            EXPECT_EQUAL(serialized.data[7], S2N_SERIALIZED_CONN_V2);
+
+            DEFER_CLEANUP(struct s2n_connection *new_server_conn = s2n_connection_new(S2N_SERVER),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(new_server_conn);
+            EXPECT_SUCCESS(s2n_connection_deserialize(new_server_conn, serialized.data, serialized.size));
+            EXPECT_SUCCESS(s2n_connection_set_config(new_server_conn, config));
+            EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, new_server_conn, &io_pair));
+            EXPECT_OK(s2n_send_and_recv_test(new_server_conn, client_conn));
+            EXPECT_OK(s2n_send_and_recv_test(client_conn, new_server_conn));
+        };
+
+        if (!s2n_is_tls13_fully_supported()) {
+            END_TEST();
+        }
+
+        DEFER_CLEANUP(struct s2n_config *v1_config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(v1_config);
+        DEFER_CLEANUP(struct s2n_config *v2_config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(v2_config);
+        struct s2n_config *ticket_configs[] = { v1_config, v2_config };
+        const s2n_serialization_version versions[] = { S2N_SERIALIZED_CONN_V1, S2N_SERIALIZED_CONN_V2 };
+        s2n_test_time_ns = 1700000000ull * (uint64_t) ONE_SEC_IN_NANOS;
+        for (size_t i = 0; i < s2n_array_len(ticket_configs); i++) {
+            struct s2n_config *config = ticket_configs[i];
+            EXPECT_SUCCESS(s2n_config_set_wall_clock(config, s2n_test_wall_clock, NULL));
+            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config, chain_and_key));
+            EXPECT_SUCCESS(s2n_config_disable_x509_verification(config));
+            /* aes_128_gcm_sha256 is the preferred cipher suite, so all secrets are SHA256-sized */
+            EXPECT_SUCCESS(s2n_config_set_cipher_preferences(config, "20210825"));
+            EXPECT_SUCCESS(s2n_config_set_serialization_version(config, versions[i]));
+            EXPECT_OK(s2n_resumption_test_ticket_key_setup(config));
+        }
+
+        /* TLS1.3 connections append the session ticket state */
+        {
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+            DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server_conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(client_conn, v2_config));
+            EXPECT_SUCCESS(s2n_connection_set_config(server_conn, v2_config));
+
+            DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+            EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+            EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, server_conn, &io_pair));
+            EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server_conn, client_conn));
+            EXPECT_EQUAL(server_conn->actual_protocol_version, S2N_TLS13);
+
+            uint32_t length = 0;
+            EXPECT_SUCCESS(s2n_connection_serialization_length(server_conn, &length));
+            EXPECT_EQUAL(length, S2N_SERIALIZED_CONN_TLS13_SHA256_SIZE + S2N_SERIALIZED_CONN_V2_TLS13_TICKET_STATE_SIZE);
+            EXPECT_SUCCESS(s2n_connection_serialization_length(client_conn, &length));
+            EXPECT_EQUAL(length, S2N_SERIALIZED_CONN_TLS13_SHA256_SIZE + S2N_SERIALIZED_CONN_V2_TLS13_TICKET_STATE_SIZE);
+
+            /* The server sends its initial ticket */
+            EXPECT_OK(s2n_send_and_recv_test(server_conn, client_conn));
+            EXPECT_EQUAL(server_conn->tickets_sent, 1);
+
+            DEFER_CLEANUP(struct s2n_blob serialized = { 0 }, s2n_free);
+            EXPECT_OK(s2n_test_serialize_to_blob(server_conn, &serialized));
+            EXPECT_EQUAL(serialized.size, length);
+            EXPECT_EQUAL(serialized.data[7], S2N_SERIALIZED_CONN_V2);
+
+            /* The ticket state is at the end of the serialized connection */
+            struct s2n_stuffer ticket_state = { 0 };
+            EXPECT_SUCCESS(s2n_stuffer_init_written(&ticket_state, &serialized));
+            EXPECT_SUCCESS(s2n_stuffer_skip_read(&ticket_state, S2N_SERIALIZED_CONN_TLS13_SHA256_SIZE));
+            uint16_t tickets_sent = 0;
+            EXPECT_SUCCESS(s2n_stuffer_read_uint16(&ticket_state, &tickets_sent));
+            EXPECT_EQUAL(tickets_sent, 1);
+            uint64_t keying_material_expiration = UINT64_MAX;
+            EXPECT_SUCCESS(s2n_stuffer_read_uint64(&ticket_state, &keying_material_expiration));
+            /* A full handshake does not limit the lifetime of the keying material */
+            EXPECT_EQUAL(keying_material_expiration, 0);
+            EXPECT_EQUAL(s2n_stuffer_data_available(&ticket_state), 0);
+
+            /* A truncated V2 connection is rejected */
+            DEFER_CLEANUP(struct s2n_connection *new_server_conn = s2n_connection_new(S2N_SERVER),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(new_server_conn);
+            EXPECT_FAILURE_WITH_ERRNO(s2n_connection_deserialize(new_server_conn, serialized.data,
+                                              serialized.size - 1),
+                    S2N_ERR_INVALID_SERIALIZED_CONNECTION);
+
+            /* An unknown serialization version is rejected */
+            serialized.data[7] = S2N_SERIALIZED_CONN_V2 + 1;
+            EXPECT_FAILURE_WITH_ERRNO(s2n_connection_deserialize(new_server_conn, serialized.data, serialized.size),
+                    S2N_ERR_INVALID_SERIALIZED_CONNECTION);
+            serialized.data[7] = S2N_SERIALIZED_CONN_V2;
+
+            EXPECT_SUCCESS(s2n_connection_deserialize(new_server_conn, serialized.data, serialized.size));
+            EXPECT_EQUAL(new_server_conn->tickets_sent, 1);
+            EXPECT_EQUAL(new_server_conn->deserialized_keying_material_expiration, 0);
+        };
+
+        /* A deserialized server does not reuse the ticket nonce of a ticket sent before serialization.
+         *
+         *= https://www.rfc-editor.org/rfc/rfc8446#section-4.6.1
+         *# The PSK associated with the ticket is computed as:
+         *#
+         *#     HKDF-Expand-Label(resumption_master_secret,
+         *#                      "resumption", ticket_nonce, Hash.length)
+         */
+        for (size_t i = 0; i < s2n_array_len(ticket_configs); i++) {
+            struct s2n_config *config = ticket_configs[i];
+            const bool includes_ticket_state = (versions[i] >= S2N_SERIALIZED_CONN_V2);
+
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(client_conn, config));
+            struct s2n_blob *client_ticket_secret = &client_conn->tls13_ticket_fields.session_secret;
+
+            uint8_t first_ticket_secret[S2N_TLS_SECRET_LEN] = { 0 };
+            DEFER_CLEANUP(struct s2n_blob serialized = { 0 }, s2n_free);
+
+            /* Initial handshake. The server sends its initial ticket, then is serialized. */
+            {
+                DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                        s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(server_conn);
+                EXPECT_SUCCESS(s2n_connection_set_config(server_conn, config));
+
+                DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+                EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+                EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, server_conn, &io_pair));
+                EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server_conn, client_conn));
+                EXPECT_EQUAL(server_conn->actual_protocol_version, S2N_TLS13);
+
+                EXPECT_OK(s2n_send_and_recv_test(server_conn, client_conn));
+                EXPECT_EQUAL(server_conn->tickets_sent, 1);
+                EXPECT_EQUAL(client_ticket_secret->size, SHA256_DIGEST_LENGTH);
+                EXPECT_MEMCPY_SUCCESS(first_ticket_secret, client_ticket_secret->data, client_ticket_secret->size);
+
+                EXPECT_OK(s2n_test_serialize_to_blob(server_conn, &serialized));
+            };
+
+            /* The deserialized server sends another ticket */
+            {
+                DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                        s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(server_conn);
+                EXPECT_SUCCESS(s2n_connection_deserialize(server_conn, serialized.data, serialized.size));
+                EXPECT_SUCCESS(s2n_connection_set_config(server_conn, config));
+
+                uint16_t tickets_sent = 0;
+                EXPECT_SUCCESS(s2n_connection_get_tickets_sent(server_conn, &tickets_sent));
+                EXPECT_EQUAL(tickets_sent, includes_ticket_state ? 1 : 0);
+
+                DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+                EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+                EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, server_conn, &io_pair));
+
+                if (includes_ticket_state) {
+                    /* The initial ticket was already sent, so is not sent again */
+                    EXPECT_OK(s2n_send_and_recv_test(server_conn, client_conn));
+                    EXPECT_EQUAL(server_conn->tickets_sent, 1);
+                    EXPECT_BYTEARRAY_EQUAL(client_ticket_secret->data, first_ticket_secret, SHA256_DIGEST_LENGTH);
+
+                    EXPECT_SUCCESS(s2n_connection_add_new_tickets_to_send(server_conn, 1));
+                }
+
+                EXPECT_OK(s2n_send_and_recv_test(server_conn, client_conn));
+                EXPECT_SUCCESS(s2n_connection_get_tickets_sent(server_conn, &tickets_sent));
+                EXPECT_EQUAL(tickets_sent, includes_ticket_state ? 2 : 1);
+
+                EXPECT_EQUAL(client_ticket_secret->size, SHA256_DIGEST_LENGTH);
+                if (includes_ticket_state) {
+                    EXPECT_BYTEARRAY_NOT_EQUAL(client_ticket_secret->data, first_ticket_secret, SHA256_DIGEST_LENGTH);
+                } else {
+                    /* S2N_SERIALIZED_CONN_V1 restarts the ticket nonces, so the ticket secret is reused */
+                    EXPECT_BYTEARRAY_EQUAL(client_ticket_secret->data, first_ticket_secret, SHA256_DIGEST_LENGTH);
+                }
+            };
+        }
+
+        /* A deserialized server enforces the keying material lifetime of a resumed session.
+         *
+         *= https://www.rfc-editor.org/rfc/rfc8446#section-4.6.1
+         *# It is RECOMMENDED that
+         *# implementations place limits on the total lifetime of such keying
+         *# material
+         */
+        {
+            const uint32_t keying_material_lifetime = 10;
+            const uint64_t start_time = s2n_test_time_ns;
+
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(client_conn, v2_config));
+
+            DEFER_CLEANUP(struct s2n_blob session = { 0 }, s2n_free);
+            DEFER_CLEANUP(struct s2n_blob serialized = { 0 }, s2n_free);
+            uint64_t expected_expiration = 0;
+            uint16_t expected_tickets_sent = 0;
+
+            /* Full handshake: get a session ticket */
+            {
+                DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                        s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(server_conn);
+                EXPECT_SUCCESS(s2n_connection_set_config(server_conn, v2_config));
+                EXPECT_SUCCESS(s2n_connection_set_server_keying_material_lifetime(server_conn,
+                        keying_material_lifetime));
+
+                DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+                EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+                EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, server_conn, &io_pair));
+                EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server_conn, client_conn));
+                EXPECT_OK(s2n_send_and_recv_test(server_conn, client_conn));
+                EXPECT_OK(s2n_ticket_pickup(client_conn, &session));
+            };
+
+            /* Resumption handshake. The server is serialized later. */
+            {
+                EXPECT_SUCCESS(s2n_connection_wipe(client_conn));
+                EXPECT_SUCCESS(s2n_connection_set_session(client_conn, session.data, session.size));
+
+                DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                        s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(server_conn);
+                EXPECT_SUCCESS(s2n_connection_set_config(server_conn, v2_config));
+                EXPECT_SUCCESS(s2n_connection_set_server_keying_material_lifetime(server_conn,
+                        keying_material_lifetime));
+
+                DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+                EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+                EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, server_conn, &io_pair));
+                EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server_conn, client_conn));
+                EXPECT_FALSE(IS_FULL_HANDSHAKE(server_conn));
+                /* The client reads the ticket sent after the handshake */
+                EXPECT_OK(s2n_send_and_recv_test(server_conn, client_conn));
+
+                EXPECT_NOT_NULL(server_conn->psk_params.chosen_psk);
+                expected_expiration = server_conn->psk_params.chosen_psk->keying_material_expiration;
+                EXPECT_EQUAL(expected_expiration, start_time + keying_material_lifetime * (uint64_t) ONE_SEC_IN_NANOS);
+                expected_tickets_sent = server_conn->tickets_sent;
+
+                s2n_test_time_ns = start_time + 6 * (uint64_t) ONE_SEC_IN_NANOS;
+                EXPECT_OK(s2n_test_serialize_to_blob(server_conn, &serialized));
+            };
+
+            /* The deserialized server is serialized again: the expiration is preserved */
+            {
+                DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                        s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(server_conn);
+                EXPECT_SUCCESS(s2n_connection_set_config(server_conn, v2_config));
+                EXPECT_SUCCESS(s2n_connection_deserialize(server_conn, serialized.data, serialized.size));
+                EXPECT_NULL(server_conn->psk_params.chosen_psk);
+                EXPECT_EQUAL(server_conn->deserialized_keying_material_expiration, expected_expiration);
+                EXPECT_EQUAL(server_conn->tickets_sent, expected_tickets_sent);
+
+                EXPECT_OK(s2n_test_serialize_to_blob(server_conn, &serialized));
+            };
+
+            /* The deserialized server issues tickets that expire with the original keying material */
+            {
+                DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                        s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(server_conn);
+                EXPECT_SUCCESS(s2n_connection_deserialize(server_conn, serialized.data, serialized.size));
+                EXPECT_SUCCESS(s2n_connection_set_config(server_conn, v2_config));
+                EXPECT_SUCCESS(s2n_connection_set_server_keying_material_lifetime(server_conn,
+                        keying_material_lifetime));
+                EXPECT_EQUAL(server_conn->deserialized_keying_material_expiration, expected_expiration);
+
+                DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+                EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+                EXPECT_OK(s2n_connections_set_io_stuffer_pair(client_conn, server_conn, &io_pair));
+
+                /* A new ticket only has 4 of the original 10 seconds of keying material lifetime left */
+                EXPECT_SUCCESS(s2n_connection_add_new_tickets_to_send(server_conn, 1));
+                EXPECT_OK(s2n_send_and_recv_test(server_conn, client_conn));
+                EXPECT_EQUAL(server_conn->tickets_sent, expected_tickets_sent + 1);
+                EXPECT_EQUAL(s2n_connection_get_session_ticket_lifetime_hint(client_conn), 4);
+
+
+                /* Once the original keying material expires, no more tickets are issued */
+                s2n_test_time_ns = start_time + 12 * (uint64_t) ONE_SEC_IN_NANOS;
+                EXPECT_FAILURE_WITH_ERRNO(s2n_connection_add_new_tickets_to_send(server_conn, 1),
+                        S2N_ERR_KEYING_MATERIAL_EXPIRED);
+            };
+        }
     };
 
     END_TEST();
