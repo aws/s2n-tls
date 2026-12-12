@@ -235,6 +235,10 @@ static S2N_RESULT s2n_verify_host_information_san_entry(struct s2n_connection *c
     if (current_name->type == GEN_DNS || current_name->type == GEN_URI) {
         *san_found = true;
 
+        /* The default verifier matches DNS names only, so a URI must not match it */
+        RESULT_ENSURE(current_name->type == GEN_DNS || conn->verify_host_fn != s2n_default_verify_host,
+                S2N_ERR_CERT_INVALID_HOSTNAME);
+
         const char *name = (const char *) S2N_ASN1_STRING_DATA(current_name->d.ia5);
         RESULT_ENSURE_REF(name);
         int name_len = ASN1_STRING_length(current_name->d.ia5);
@@ -1048,10 +1052,12 @@ S2N_RESULT s2n_x509_validator_validate_cert_stapled_ocsp_response(struct s2n_x50
 
     /* leaf is the top: not the bottom. */
     X509 *subject = sk_X509_value(cert_chain, 0);
+    RESULT_ENSURE_REF(subject);
     X509 *issuer = NULL;
     /* find the issuer in the chain. If it's not there. Fail everything. */
     for (int i = 0; i < certs_in_chain; ++i) {
         X509 *issuer_candidate = sk_X509_value(cert_chain, i);
+        RESULT_ENSURE_REF(issuer_candidate);
         const int issuer_value = X509_check_issued(issuer_candidate, subject);
 
         if (issuer_value == X509_V_OK) {
