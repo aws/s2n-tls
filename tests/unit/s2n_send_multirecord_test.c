@@ -83,7 +83,7 @@ static int s2n_test_send_record_sizes_cb(void *io_context, const uint8_t *buf, u
     POSIX_ENSURE_LT(context->calls, s2n_array_len(context->sizes));
     context->sizes[context->calls] = len;
     context->calls++;
-    return len;
+    return (int) len;
 }
 
 int main(int argc, char **argv)

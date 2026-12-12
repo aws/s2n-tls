@@ -271,6 +271,7 @@ int main(int argc, char **argv)
 
         const uint16_t actual_overhead = S2N_TLS_RECORD_HEADER_LENGTH + S2N_TLS_GCM_TAG_LEN + S2N_TLS_CONTENT_TYPE_LENGTH;
         EXPECT_EQUAL(size_after_negotiation, small_buffer_size - actual_overhead);
+    };
     /* Test s2n_connection_get_max_fragment_length() */
     {
         /* Safety */

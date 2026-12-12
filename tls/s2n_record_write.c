@@ -107,7 +107,7 @@ static S2N_RESULT s2n_record_actual_max_write_size(struct s2n_connection *conn, 
         overhead += cipher->io.comp.block_size;
     }
 
-    const int is_tls13_record = active->cipher_suite->record_alg->flags & S2N_TLS13_RECORD_AEAD_NONCE;
+    const bool is_tls13_record = active->cipher_suite->record_alg->flags & S2N_TLS13_RECORD_AEAD_NONCE;
     if (is_tls13_record) {
         overhead += S2N_TLS_CONTENT_TYPE_LENGTH;
     }
