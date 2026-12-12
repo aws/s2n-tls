@@ -194,9 +194,10 @@ fn rustls_mtls_server(
     tls_version: &'static rustls::SupportedProtocolVersion,
 ) -> RustlsConfig {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let client_cert_verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(
-        RustlsConfig::get_root_cert_store(sig_type),
-    ))
+    let client_cert_verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(RustlsConfig::get_root_cert_store(sig_type)),
+        provider.clone(),
+    )
     .build()
     .unwrap();
 
