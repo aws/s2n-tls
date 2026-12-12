@@ -62,6 +62,16 @@ const s2n_extension_type s2n_client_key_share_extension = {
     .if_missing = s2n_extension_noop_if_missing,
 };
 
+/* A HelloRetryRequest without a key_share extension (for example, one that only
+ * sends a cookie) does not select a group, so the original key shares are sent again.
+ */
+static bool s2n_client_key_share_retry_keeps_shares(struct s2n_connection *conn)
+{
+    return s2n_is_hello_retry_handshake(conn)
+            && conn->kex_params.server_ecc_evp_params.negotiated_curve == NULL
+            && conn->kex_params.server_kem_group_params.kem_group == NULL;
+}
+
 static int s2n_generate_default_ecc_key_share(struct s2n_connection *conn, struct s2n_stuffer *out)
 {
     POSIX_ENSURE_REF(conn);
@@ -78,7 +88,12 @@ static int s2n_generate_default_ecc_key_share(struct s2n_connection *conn, struc
      * during a retry, or the most preferred share according to local preferences.
      */
     struct s2n_ecc_evp_params *client_params = &conn->kex_params.client_ecc_evp_params;
-    if (s2n_is_hello_retry_handshake(conn)) {
+    if (s2n_client_key_share_retry_keeps_shares(conn)) {
+        /* Send the original ECC keyshare again, if there was one */
+        if (!client_params->negotiated_curve) {
+            return S2N_SUCCESS;
+        }
+    } else if (s2n_is_hello_retry_handshake(conn)) {
         const struct s2n_ecc_named_curve *server_curve = conn->kex_params.server_ecc_evp_params.negotiated_curve;
 
         /* If the server did not request a specific ECC keyshare, don't send one */
@@ -140,6 +155,29 @@ static int s2n_generate_default_ecc_key_share(struct s2n_connection *conn, struc
     return S2N_SUCCESS;
 }
 
+/* Unlike s2n_kem_send_public_key, keep the public key after sending it,
+ * in case a retry without a key_share extension needs the same key share again.
+ */
+static int s2n_client_key_share_send_kem_public_key(struct s2n_kem_params *kem_params, struct s2n_stuffer *out)
+{
+    POSIX_ENSURE_REF(kem_params);
+    POSIX_ENSURE_REF(kem_params->kem);
+
+    if (kem_params->public_key.data == NULL) {
+        POSIX_GUARD(s2n_alloc(&kem_params->public_key, kem_params->kem->public_key_length));
+        s2n_result keypair_result = s2n_kem_generate_keypair(kem_params);
+        if (s2n_result_is_error(keypair_result)) {
+            /* Don't leave an uninitialized public key around to be sent later */
+            POSIX_GUARD(s2n_free(&kem_params->public_key));
+        }
+        POSIX_GUARD_RESULT(keypair_result);
+    }
+    POSIX_ENSURE(kem_params->public_key.size == kem_params->kem->public_key_length, S2N_ERR_SAFETY);
+    POSIX_GUARD(s2n_stuffer_write(out, &kem_params->public_key));
+
+    return S2N_SUCCESS;
+}
+
 static int s2n_generate_pq_key_share(struct s2n_stuffer *out, struct s2n_kem_group_params *kem_group_params)
 {
     POSIX_ENSURE_REF(out);
@@ -163,14 +201,14 @@ static int s2n_generate_pq_key_share(struct s2n_stuffer *out, struct s2n_kem_gro
     kem_params->kem = kem_group->kem;
 
     if (kem_group->curve == &s2n_ecc_curve_none) { /* Pure PQ */
-        POSIX_GUARD(s2n_kem_send_public_key(out, kem_params));
+        POSIX_GUARD(s2n_client_key_share_send_kem_public_key(kem_params, out));
     } else { /* Hybrid PQ */
         if (kem_group->send_kem_first) {
-            POSIX_GUARD(s2n_kem_send_public_key(out, kem_params));
+            POSIX_GUARD(s2n_client_key_share_send_kem_public_key(kem_params, out));
             POSIX_GUARD_RESULT(s2n_ecdhe_send_public_key(ecc_params, out));
         } else {
             POSIX_GUARD_RESULT(s2n_ecdhe_send_public_key(ecc_params, out));
-            POSIX_GUARD(s2n_kem_send_public_key(out, kem_params));
+            POSIX_GUARD(s2n_client_key_share_send_kem_public_key(kem_params, out));
         }
     }
 
@@ -204,7 +242,12 @@ static int s2n_generate_default_pq_key_share(struct s2n_connection *conn, struct
      */
     struct s2n_kem_group_params *client_params = &conn->kex_params.client_kem_group_params;
 
-    if (s2n_is_hello_retry_handshake(conn)) {
+    if (s2n_client_key_share_retry_keeps_shares(conn)) {
+        /* Send the original PQ keyshare again, if there was one */
+        if (!client_params->kem_group) {
+            return S2N_SUCCESS;
+        }
+    } else if (s2n_is_hello_retry_handshake(conn)) {
         const struct s2n_kem_group *server_group = conn->kex_params.server_kem_group_params.kem_group;
 
         /* If the server did not request a specific PQ keyshare, don't send one */
@@ -237,7 +280,7 @@ static int s2n_generate_default_pq_key_share(struct s2n_connection *conn, struct
 
 static int s2n_client_key_share_send(struct s2n_connection *conn, struct s2n_stuffer *out)
 {
-    if (s2n_is_hello_retry_handshake(conn)) {
+    if (s2n_is_hello_retry_handshake(conn) && !s2n_client_key_share_retry_keeps_shares(conn)) {
         const struct s2n_ecc_named_curve *server_curve = conn->kex_params.server_ecc_evp_params.negotiated_curve;
         const struct s2n_ecc_named_curve *client_curve = conn->kex_params.client_ecc_evp_params.negotiated_curve;
         const struct s2n_kem_group *server_group = conn->kex_params.server_kem_group_params.kem_group;

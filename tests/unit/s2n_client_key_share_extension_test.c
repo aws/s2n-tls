@@ -375,6 +375,37 @@ int main(int argc, char **argv)
             EXPECT_SUCCESS(s2n_stuffer_free(&second_extension));
             EXPECT_SUCCESS(s2n_connection_free(conn));
         };
+
+        /* For HelloRetryRequests without a key_share extension (for example, a retry that only
+         * sends a cookie), verify that the original key shares are sent again. */
+        {
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+            EXPECT_SUCCESS(s2n_connection_set_cipher_preferences(conn, "default_pq"));
+
+            DEFER_CLEANUP(struct s2n_stuffer first_extension = { 0 }, s2n_stuffer_free);
+            DEFER_CLEANUP(struct s2n_stuffer second_extension = { 0 }, s2n_stuffer_free);
+            EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&first_extension, 0));
+            EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&second_extension, 0));
+
+            EXPECT_SUCCESS(s2n_client_key_share_extension.send(conn, &first_extension));
+            EXPECT_NOT_NULL(conn->kex_params.client_ecc_evp_params.evp_pkey);
+
+            /* Setup the client to have received a HelloRetryRequest that did not select a group */
+            EXPECT_MEMCPY_SUCCESS(conn->handshake_params.server_random, hello_retry_req_random, S2N_TLS_RANDOM_DATA_LEN);
+            EXPECT_SUCCESS(s2n_connection_set_all_protocol_versions(conn, S2N_TLS13));
+            EXPECT_SUCCESS(s2n_set_connection_hello_retry_flags(conn));
+            EXPECT_NULL(conn->kex_params.server_ecc_evp_params.negotiated_curve);
+            EXPECT_NULL(conn->kex_params.server_kem_group_params.kem_group);
+
+            EXPECT_SUCCESS(s2n_client_key_share_extension.send(conn, &second_extension));
+
+            uint32_t size = s2n_stuffer_data_available(&first_extension);
+            EXPECT_EQUAL(s2n_stuffer_data_available(&second_extension), size);
+            EXPECT_BYTEARRAY_EQUAL(s2n_stuffer_raw_read(&second_extension, size),
+                    s2n_stuffer_raw_read(&first_extension, size), size);
+        };
     };
 
     /* Test s2n_client_key_share_extension.recv */
