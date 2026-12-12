@@ -13,8 +13,10 @@
  * permissions and limitations under the License.
  */
 
+#include "api/unstable/alpn.h"
 #include "s2n_test.h"
 #include "tls/extensions/s2n_client_alpn.h"
+#include "tls/s2n_alerts.h"
 
 int main(int argc, char **argv)
 {
@@ -119,6 +121,138 @@ int main(int argc, char **argv)
 
         EXPECT_SUCCESS(s2n_connection_free(conn));
         EXPECT_SUCCESS(s2n_stuffer_free(&stuffer));
+    };
+
+    /* Test s2n_config_set_strict_alpn safety */
+    {
+        EXPECT_FAILURE_WITH_ERRNO(s2n_config_set_strict_alpn(NULL, true), S2N_ERR_INVALID_ARGUMENT);
+    };
+
+    /* Test receive with no protocol in common */
+    {
+        const char *server_protocols[] = { "h2" };
+        const char *client_protocols[] = { "http/1.1" };
+
+        DEFER_CLEANUP(struct s2n_stuffer client_extension = { 0 }, s2n_stuffer_free);
+        EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&client_extension, 0));
+        {
+            DEFER_CLEANUP(struct s2n_connection *client = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client);
+            EXPECT_SUCCESS(s2n_connection_set_protocol_preferences(client, client_protocols,
+                    s2n_array_len(client_protocols)));
+            EXPECT_SUCCESS(s2n_client_alpn_extension.send(client, &client_extension));
+        };
+
+        /* By default, the handshake continues without an application protocol */
+        {
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_SUCCESS(s2n_config_set_protocol_preferences(config, server_protocols,
+                    s2n_array_len(server_protocols)));
+
+            DEFER_CLEANUP(struct s2n_connection *server = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server);
+            EXPECT_SUCCESS(s2n_connection_set_config(server, config));
+
+            EXPECT_SUCCESS(s2n_stuffer_reread(&client_extension));
+            EXPECT_SUCCESS(s2n_client_alpn_extension.recv(server, &client_extension));
+            EXPECT_NULL(s2n_get_application_protocol(server));
+            EXPECT_EQUAL(server->reader_alert_out, 0);
+        };
+
+        /* Strict mode can be explicitly disabled again */
+        {
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_SUCCESS(s2n_config_set_protocol_preferences(config, server_protocols,
+                    s2n_array_len(server_protocols)));
+            EXPECT_SUCCESS(s2n_config_set_strict_alpn(config, true));
+            EXPECT_SUCCESS(s2n_config_set_strict_alpn(config, false));
+
+            DEFER_CLEANUP(struct s2n_connection *server = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server);
+            EXPECT_SUCCESS(s2n_connection_set_config(server, config));
+
+            EXPECT_SUCCESS(s2n_stuffer_reread(&client_extension));
+            EXPECT_SUCCESS(s2n_client_alpn_extension.recv(server, &client_extension));
+            EXPECT_NULL(s2n_get_application_protocol(server));
+        };
+
+        /**
+         *= https://www.rfc-editor.org/rfc/rfc7301#section-3.2
+         *= type=test
+         *# In the event that the server supports no
+         *# protocols that the client advertises, then the server SHALL respond
+         *# with a fatal "no_application_protocol" alert.
+         */
+        {
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_SUCCESS(s2n_config_set_protocol_preferences(config, server_protocols,
+                    s2n_array_len(server_protocols)));
+            EXPECT_SUCCESS(s2n_config_set_strict_alpn(config, true));
+
+            DEFER_CLEANUP(struct s2n_connection *server = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server);
+            EXPECT_SUCCESS(s2n_connection_set_config(server, config));
+
+            EXPECT_SUCCESS(s2n_stuffer_reread(&client_extension));
+            EXPECT_FAILURE_WITH_ERRNO(s2n_client_alpn_extension.recv(server, &client_extension),
+                    S2N_ERR_NO_APPLICATION_PROTOCOL);
+            EXPECT_NULL(s2n_get_application_protocol(server));
+            EXPECT_EQUAL(server->reader_alert_out, S2N_TLS_ALERT_NO_APPLICATION_PROTOCOL);
+        };
+    };
+
+    /* Test strict mode still negotiates when a protocol is in common */
+    {
+        DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config);
+        EXPECT_SUCCESS(s2n_config_set_protocol_preferences(config, protocols, protocols_count));
+        EXPECT_SUCCESS(s2n_config_set_strict_alpn(config, true));
+
+        DEFER_CLEANUP(struct s2n_connection *server = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(server);
+        EXPECT_SUCCESS(s2n_connection_set_config(server, config));
+
+        const char *client_protocols[] = { "other", "protocol2" };
+        DEFER_CLEANUP(struct s2n_stuffer stuffer = { 0 }, s2n_stuffer_free);
+        EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&stuffer, 0));
+        {
+            DEFER_CLEANUP(struct s2n_connection *client = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client);
+            EXPECT_SUCCESS(s2n_connection_set_protocol_preferences(client, client_protocols,
+                    s2n_array_len(client_protocols)));
+            EXPECT_SUCCESS(s2n_client_alpn_extension.send(client, &stuffer));
+        };
+
+        EXPECT_SUCCESS(s2n_client_alpn_extension.recv(server, &stuffer));
+        EXPECT_STRING_EQUAL(s2n_get_application_protocol(server), "protocol2");
+        EXPECT_EQUAL(server->reader_alert_out, 0);
+    };
+
+    /* Test strict mode does nothing if the server has no protocol preferences configured */
+    {
+        DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config);
+        EXPECT_SUCCESS(s2n_config_set_strict_alpn(config, true));
+
+        DEFER_CLEANUP(struct s2n_connection *server = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(server);
+        EXPECT_SUCCESS(s2n_connection_set_config(server, config));
+
+        DEFER_CLEANUP(struct s2n_stuffer stuffer = { 0 }, s2n_stuffer_free);
+        EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&stuffer, 0));
+        {
+            DEFER_CLEANUP(struct s2n_connection *client = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client);
+            EXPECT_SUCCESS(s2n_connection_set_protocol_preferences(client, protocols, protocols_count));
+            EXPECT_SUCCESS(s2n_client_alpn_extension.send(client, &stuffer));
+        };
+
+        EXPECT_SUCCESS(s2n_client_alpn_extension.recv(server, &stuffer));
+        EXPECT_NULL(s2n_get_application_protocol(server));
+        EXPECT_EQUAL(server->reader_alert_out, 0);
     };
 
     END_TEST();
