@@ -176,7 +176,7 @@ mod rustls_bench_setup {
                     Ok(cohort::RustlsConfig::Client(Arc::new(config)))
                 }
                 Mode::Server => {
-                    let builder = ServerConfig::builder_with_provider(crypto_provider)
+                    let builder = ServerConfig::builder_with_provider(crypto_provider.clone())
                         .with_protocol_versions(&[&version::TLS13])?;
 
                     let builder = match handshake_type {
@@ -184,8 +184,9 @@ mod rustls_bench_setup {
                             builder.with_no_client_auth()
                         }
                         HandshakeType::MutualAuth => {
-                            let client_cert_verifier = WebPkiClientVerifier::builder(
+                            let client_cert_verifier = WebPkiClientVerifier::builder_with_provider(
                                 Self::get_root_cert_store(crypto_config.sig_type).into(),
+                                crypto_provider.clone(),
                             )
                             .build()
                             .unwrap();
