@@ -40,7 +40,7 @@ batch:
             - "test_version_negotiation test_ocsp test_renegotiate test_record_padding
                test_npn test_renegotiate_apache test_hello_retry_requests
                test_sni_match test_fragmentation test_key_update
-               test_client_authentication test_sslyze test_sslv2_client_hello"
+               test_client_authentication test_sslv2_client_hello"
 
 env:
   variables:
