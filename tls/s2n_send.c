@@ -203,7 +203,9 @@ ssize_t s2n_sendv_with_offset_impl(struct s2n_connection *conn, const struct iov
          * Some clients may have expectations based on the amount of content in the first record.
          */
         if (conn->actual_protocol_version < S2N_TLS11
-                && writer->cipher_suite->record_alg->cipher->type == S2N_CBC && conn->mode != S2N_SERVER) {
+                && (writer->cipher_suite->record_alg->cipher->type == S2N_CBC
+                        || writer->cipher_suite->record_alg->cipher->type == S2N_COMPOSITE)
+                && conn->mode != S2N_SERVER) {
             if (to_write > 1 && cbcHackUsed == 0) {
                 to_write = 1;
                 cbcHackUsed = 1;
