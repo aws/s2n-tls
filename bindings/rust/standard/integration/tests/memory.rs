@@ -279,11 +279,11 @@ mod memory_test {
             /// The allocated memory expected at each step of the connection lifecycle
             const EXPECTED_MEMORY: &[(Lifecycle, usize)] = &[
                 (Lifecycle::ConnectionInit, 61_466),
-                (Lifecycle::AfterClientHello, 89_062),
-                (Lifecycle::AfterServerHello, 117_429),
-                (Lifecycle::AfterClientFinished, 108_736),
-                (Lifecycle::HandshakeComplete, 91_323),
-                (Lifecycle::ApplicationData, 91_323),
+                (Lifecycle::AfterClientHello, 92_781),
+                (Lifecycle::AfterServerHello, 123_946),
+                (Lifecycle::AfterClientFinished, 112_748),
+                (Lifecycle::HandshakeComplete, 95_335),
+                (Lifecycle::ApplicationData, 95_335),
             ];
             let actual_memory: Vec<(Lifecycle, usize)> = Lifecycle::all_stages()
                 .into_iter()

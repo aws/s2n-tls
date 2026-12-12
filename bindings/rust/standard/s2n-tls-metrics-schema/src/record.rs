@@ -93,6 +93,15 @@ pub struct FrozenHandshakeRecord {
     #[serde(default)]
     pub supported_signatures: FrozenCounter<SIGNATURE_COUNT, Signature>,
 
+    /// Groups of the key shares in the client's first ClientHello. This
+    /// still reflects the first ClientHello if a HelloRetryRequest occurred.
+    #[serde(default)]
+    pub key_share_groups: FrozenCounter<GROUP_COUNT, Group>,
+    /// Number of handshakes where the client sent more key shares than the
+    /// subscriber is able to observe.
+    #[serde(default)]
+    pub key_share_overflow: u64,
+
     #[serde(default)]
     pub server_leaf_cert_key: FrozenCounter<CERT_KEY_COUNT, CertKeyType>,
     #[serde(default)]
@@ -175,6 +184,8 @@ impl Default for FrozenHandshakeRecord {
             supported_ciphers: FrozenCounter::default(),
             supported_groups: FrozenCounter::default(),
             supported_signatures: FrozenCounter::default(),
+            key_share_groups: FrozenCounter::default(),
+            key_share_overflow: 0,
             server_leaf_cert_key: FrozenCounter::default(),
             server_leaf_cert_sig: FrozenCounter::default(),
             server_chain_cert_key: FrozenCounter::default(),
@@ -242,6 +253,8 @@ impl metrique_writer::Entry for FrozenHandshakeRecord {
         write_counter(&self.supported_ciphers, &supported::CIPHERS, writer);
         write_counter(&self.supported_groups, &supported::GROUPS, writer);
         write_counter(&self.supported_signatures, &supported::SIGNATURES, writer);
+        write_counter(&self.key_share_groups, &names::KEY_SHARE_GROUPS, writer);
+        writer.value(names::KEY_SHARE_OVERFLOW, &self.key_share_overflow);
         write_counter(
             &self.server_leaf_cert_key,
             &names::cert::SERVER_LEAF_KEY,
@@ -351,21 +364,27 @@ impl metrique_writer::Entry for FrozenHandshakeRecord {
         // report the success count as the number of occurrences. That lets
         // consumers compute an average latency per successful handshake instead
         // of only a sum.
+        //
+        // Time-Limited Hack: A `Repeated` observation with zero occurences is
+        // explicitly documented as a valid observation, but some formatters reject
+        // it. Fix upstream until downstream formatters are compliant.
         let handshakes = self.handshake_success_count;
-        writer.value(
-            names::HANDSHAKE_DURATION_US,
-            &metrique_writer::Observation::Repeated {
-                total: self.handshake_duration_us as f64,
-                occurrences: handshakes,
-            },
-        );
-        writer.value(
-            names::HANDSHAKE_COMPUTE_US,
-            &metrique_writer::Observation::Repeated {
-                total: self.handshake_compute_us as f64,
-                occurrences: handshakes,
-            },
-        );
+        if handshakes > 0 {
+            writer.value(
+                names::HANDSHAKE_DURATION_US,
+                &metrique_writer::Observation::Repeated {
+                    total: self.handshake_duration_us as f64,
+                    occurrences: handshakes,
+                },
+            );
+            writer.value(
+                names::HANDSHAKE_COMPUTE_US,
+                &metrique_writer::Observation::Repeated {
+                    total: self.handshake_compute_us as f64,
+                    occurrences: handshakes,
+                },
+            );
+        }
         writer.value(
             names::SYNTHETIC_TRAFFIC_COUNT,
             &self.synthetic_traffic_count,
@@ -395,6 +414,8 @@ mod tests {
         assert_eq!(record.supported_ciphers, FrozenCounter::default());
         assert_eq!(record.supported_groups, FrozenCounter::default());
         assert_eq!(record.supported_signatures, FrozenCounter::default());
+        assert_eq!(record.key_share_groups, FrozenCounter::default());
+        assert_eq!(record.key_share_overflow, 0);
 
         assert_eq!(record.sslv2_client_hello, 0);
         assert_eq!(record.compatibility_general20251201, 0);
