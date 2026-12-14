@@ -48,9 +48,6 @@ int mock_client(struct s2n_test_io_pair *io_pair, int expect_failure, int expect
     int rc = 0;
     const char *protocols[] = { "h2", "http/1.1" };
 
-    /* Give the server a chance to listen */
-    sleep(1);
-
     conn = s2n_connection_new(S2N_CLIENT);
     config = s2n_config_new();
     EXPECT_OK(s2n_connection_set_tls12_security_policy(conn));
@@ -96,9 +93,7 @@ int mock_client(struct s2n_test_io_pair *io_pair, int expect_failure, int expect
     s2n_connection_free(conn);
     s2n_config_free(config);
 
-    /* Give the server a chance to a void a sigpipe */
-    sleep(1);
-
+    /* We already received the server's final alert or close_notify. */
     s2n_cleanup();
     s2n_io_pair_close_one_end(io_pair, S2N_CLIENT);
 
@@ -263,7 +258,7 @@ int init_server_conn(struct s2n_connection **conn, struct s2n_test_io_pair *io_p
 int start_client_conn(struct s2n_test_io_pair *io_pair, pid_t *pid,
         int expect_failure, int expect_server_name_used)
 {
-    /* Create a pipe */
+    /* Both ends of the blocking socket pair are connected before fork. */
     EXPECT_SUCCESS(s2n_io_pair_init(io_pair));
 
     /* Create a child process */
