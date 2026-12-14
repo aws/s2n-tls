@@ -104,7 +104,9 @@ fn all_ciphers_in_static_list() {
 #[test]
 fn all_groups_in_static_list() {
     let groups = all_available_groups();
-    assert_eq!(groups.as_slice(), &GROUPS_AVAILABLE_IN_S2N[..]);
+    let mut expected = GROUPS_AVAILABLE_IN_S2N;
+    expected.sort_by_key(|group| group.iana_description);
+    assert_eq!(groups.as_slice(), &expected[..]);
 }
 
 #[test]
