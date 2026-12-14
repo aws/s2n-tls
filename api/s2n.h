@@ -818,6 +818,9 @@ S2N_API extern int s2n_config_add_cert_chain_and_key(struct s2n_config *config, 
  * In the case of no certificate matching the client's SNI extension or if no SNI extension was sent by
  * the client, the certificate from the `first` call to `s2n_config_add_cert_chain_and_key_to_store()`
  * will be selected. Use `s2n_config_set_cert_chain_and_key_defaults()` to set different defaults.
+ *
+ * Fails with `S2N_ERR_SECURITY_POLICY_INCOMPATIBLE_CERT` if the config's security policy restricts
+ * local certificates (for example "rfc9151") and the chain does not satisfy it.
  * 
  * @warning It is not recommended to free or modify the `cert_key_pair` as any subsequent changes will be
  * reflected in the config. 
@@ -841,6 +844,10 @@ S2N_API extern int s2n_config_add_cert_chain_and_key_to_store(struct s2n_config 
  * are added to the `s2n_config` using one of the APIs listed above.
  * `s2n_config_set_cert_chain_and_key_defaults` can be called at any time; s2n-tls will clear defaults
  * and no longer attempt to automatically choose any default certificates.
+ *
+ * Fails with `S2N_ERR_SECURITY_POLICY_INCOMPATIBLE_CERT` if the config's security policy restricts
+ * local certificates (for example "rfc9151") and any chain does not satisfy it. On failure, the
+ * existing defaults are unchanged.
  *
  * @param config The configuration object being updated
  * @param cert_key_pairs An array of certificate chain and private key handles
