@@ -796,6 +796,7 @@ mod tests {
             (Group::X25519MLKEM768, "X25519MLKEM768"),
             (Group::SecP384r1MLKEM1024, "SecP384r1MLKEM1024"),
             (Group::MLKEM1024, "MLKEM1024"),
+            (Group::MLKEM768, "MLKEM768"),
         ];
         for (constant, expected_name) in cases {
             assert_eq!(constant.known_description().unwrap(), *expected_name);

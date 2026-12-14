@@ -110,6 +110,14 @@ fn all_groups_in_static_list() {
 }
 
 #[test]
+fn all_emittable_group_names_resolve() {
+    for info in all_available_groups() {
+        let resolved = Group::from_iana_description(info.iana_description);
+        assert_eq!(resolved, Some(info.group), "{}", info.iana_description);
+    }
+}
+
+#[test]
 fn all_signature_schemes_in_static_list() {
     let schemes = all_available_signatures();
     assert_eq!(schemes.as_slice(), &SIGNATURE_SCHEMES_AVAILABLE_IN_S2N[..]);
