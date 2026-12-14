@@ -1361,7 +1361,6 @@ int main(int argc, char **argv)
         EXPECT_TRUE(s2n_connection_check_io_status(new_client_conn, S2N_IO_CLOSED));
     };
 
-
     /* S2N_SERIALIZED_CONN_V2 */
     {
         /* Only S2N_SERIALIZED_CONN_V1 and S2N_SERIALIZED_CONN_V2 can be set */
@@ -1682,7 +1681,6 @@ int main(int argc, char **argv)
                 EXPECT_OK(s2n_send_and_recv_test(server_conn, client_conn));
                 EXPECT_EQUAL(server_conn->tickets_sent, expected_tickets_sent + 1);
                 EXPECT_EQUAL(s2n_connection_get_session_ticket_lifetime_hint(client_conn), 4);
-
 
                 /* Once the original keying material expires, no more tickets are issued */
                 s2n_test_time_ns = start_time + 12 * (uint64_t) ONE_SEC_IN_NANOS;
