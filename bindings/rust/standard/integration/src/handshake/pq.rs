@@ -25,12 +25,15 @@ fn s2n_mldsa_client() {
             let mut configs =
                 TlsConfigBuilderPair::<s2n_tls::config::Builder, SslContextBuilder>::default();
 
-            // Setup s2n-tls client with default_pq
-            configs.client.set_security_policy(&DEFAULT_PQ).unwrap();
+            // Setup s2n-tls client with 20250721, which supports ML-DSA
+            configs
+                .client
+                .set_security_policy(&Policy::from_version("20250721").unwrap())
+                .unwrap();
             configs.client.set_max_blinding_delay(0).unwrap();
 
             // This test uses the RFC ML-DSA certificate ("LAMPS WG").
-            // In the DEFAULT_PQ / MLDSA path the expected hostname
+            // In the 20250721 / MLDSA path the expected hostname
             // is "LAMPS WG", so we install a host-verify callback that
             // accepts that value.
             configs
@@ -75,7 +78,10 @@ fn s2n_mldsa_server() {
             configs.client.set_ca_file(&mldsa87.ca_path).unwrap();
 
             // Setup s2n-tls server with ML-DSA certs
-            configs.server.set_security_policy(&DEFAULT_PQ).unwrap();
+            configs
+                .server
+                .set_security_policy(&Policy::from_version("20250721").unwrap())
+                .unwrap();
             configs.server.set_max_blinding_delay(0).unwrap();
             configs
                 .server
@@ -106,7 +112,7 @@ fn s2n_mlkem_client() {
             let mut configs =
                 TlsConfigBuilderPair::<s2n_tls::config::Builder, SslContextBuilder>::default();
 
-            // Setup s2n-tls client with default_pq
+            // Setup s2n-tls client with 20250721, which supports ML-DSA
             configs.client.set_security_policy(&DEFAULT_PQ).unwrap();
             configs.client.set_max_blinding_delay(0).unwrap();
             configs.client.trust_pem(&certs.ca()).unwrap();
