@@ -888,7 +888,7 @@ mod tests {
         );
     }
 
-    /// ARBITRARY_POLICY_1 (20240503 / default_tls13) should be compatible with
+    /// ARBITRARY_POLICY_1 (20240503) should be compatible with
     /// General, Fips, and Cnsa1 profiles, but not CNSA2 (which requires MLKEM1024
     /// and mldsa87).
     #[test]
@@ -1058,7 +1058,7 @@ mod tests {
             match policies {
                 FrozenBoundedStringSet::Entries(set) => {
                     assert_eq!(set.len(), 1);
-                    assert!(set.contains("default_tls13"));
+                    assert!(set.contains("default"));
                 }
                 FrozenBoundedStringSet::TooMany => panic!("expected Entries"),
             }
