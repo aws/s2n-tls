@@ -555,8 +555,7 @@ int main(int argc, char **argv)
                 EXPECT_MEMCPY_SUCCESS(conn->application_protocol, required_protocol, sizeof(required_protocol));
                 EXPECT_TRUE(s2n_early_data_is_valid_for_connection(conn));
 
-                /* Regression Test: a stored ALPN one byte longer than
-                 * the negotiated one, sharing the prefix, must be rejected. */
+                /* ALPN one byte longer than the negotiated one, sharing prefix, must be rejected. */
                 const uint8_t longer_protocol[] = "required_protocolX";
                 EXPECT_SUCCESS(s2n_psk_set_application_protocol(conn->psk_params.chosen_psk,
                         longer_protocol, strlen((const char *) longer_protocol)));
