@@ -723,6 +723,9 @@ int s2n_client_hello_send(struct s2n_connection *conn)
 {
     POSIX_ENSURE_REF(conn);
 
+    /* Set the cached session and kx hint */
+    POSIX_GUARD_RESULT(s2n_client_session_store_on_client_hello(conn));
+
     const struct s2n_security_policy *security_policy = NULL;
     POSIX_GUARD(s2n_connection_get_security_policy(conn, &security_policy));
 
