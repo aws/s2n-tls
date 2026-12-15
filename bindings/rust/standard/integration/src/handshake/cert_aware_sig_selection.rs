@@ -23,7 +23,7 @@ use brass_aphid_wire_messages::{
     protocol::content_value::{ContentValue, HandshakeMessageValue},
 };
 use openssl::ssl::SslContextBuilder;
-use s2n_tls::security::{Policy, DEFAULT_PQ};
+use s2n_tls::security::Policy;
 use tls_harness::{
     cohort::{OpenSslConnection, S2NConnection},
     harness::TlsConfigBuilderPair,
@@ -101,13 +101,8 @@ fn signature_selection() {
 
     // MLDSA
     required_capability(&[Capability::MLDsa], || {
-        assert_eq!(
-            trial(&DEFAULT_PQ, &certs::ML_DSA_87),
-            iana::constants::mldsa87
-        );
-        assert_eq!(
-            trial(&DEFAULT_PQ, &certs::ML_DSA_44),
-            iana::constants::mldsa44
-        );
+        let policy = Policy::from_version("20250721").unwrap();
+        assert_eq!(trial(&policy, &certs::ML_DSA_87), iana::constants::mldsa87);
+        assert_eq!(trial(&policy, &certs::ML_DSA_44), iana::constants::mldsa44);
     });
 }

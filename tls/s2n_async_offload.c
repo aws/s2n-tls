@@ -25,6 +25,14 @@
 #include "utils/s2n_result.h"
 #include "utils/s2n_safety.h"
 
+/* An op performed on another thread must always block s2n_negotiate(), even if it finishes
+ * first. stored_op is the op whose callback is running on this thread, and op_performed_inline
+ * is set when op_perform() is called with that op (inline), on the s2n_negotiate() thread.
+ * A perform on another thread sees its own stored_op (NULL) and never sets the flag.
+ * Both variables are thread-local. */
+static __thread struct s2n_async_offload_op *stored_op = NULL;
+static __thread bool op_performed_inline = false;
+
 S2N_RESULT s2n_async_offload_cb_invoke(struct s2n_connection *conn, struct s2n_async_offload_op *op)
 {
     RESULT_ENSURE_REF(conn);
@@ -35,16 +43,20 @@ S2N_RESULT s2n_async_offload_cb_invoke(struct s2n_connection *conn, struct s2n_a
     RESULT_ENSURE_REF(op->perform);
     RESULT_ENSURE_REF(op->op_data_free);
     RESULT_ENSURE(op->async_state == S2N_ASYNC_NOT_INVOKED, S2N_ERR_ASYNC_MORE_THAN_ONE);
+    /* Reject nested callbacks (e.g. the callback negotiates another connection) */
+    RESULT_ENSURE(stored_op == NULL, S2N_ERR_REENTRANCY);
 
     op->async_state = S2N_ASYNC_INVOKED;
-    RESULT_ENSURE(conn->config->async_offload_cb(conn, op, conn->config->async_offload_ctx) == S2N_SUCCESS,
-            S2N_ERR_CANCELLED);
 
-    /*
-     * If the callback already completed the operation, continue.
-     * Otherwise, we need to block s2n_negotiate and wait for the operation to complete.
-     */
-    if (op->async_state == S2N_ASYNC_COMPLETE) {
+    stored_op = op;
+    op_performed_inline = false;
+    int cb_result = conn->config->async_offload_cb(conn, op, conn->config->async_offload_ctx);
+    stored_op = NULL;
+
+    RESULT_ENSURE(cb_result == S2N_SUCCESS, S2N_ERR_CANCELLED);
+
+    /* Continue only if the callback performed the op inline. Otherwise, block s2n_negotiate. */
+    if (op_performed_inline) {
         return S2N_RESULT_OK;
     }
     RESULT_BAIL(S2N_ERR_ASYNC_BLOCKED);
@@ -61,6 +73,11 @@ int s2n_async_offload_op_perform(struct s2n_async_offload_op *op)
 
     POSIX_GUARD_RESULT(op->perform(op));
     op->async_state = S2N_ASYNC_COMPLETE;
+
+    /* Inline from this op's callback, on the s2n_negotiate() thread: synchronous case. */
+    if (stored_op == op) {
+        op_performed_inline = true;
+    }
     return S2N_SUCCESS;
 }
 

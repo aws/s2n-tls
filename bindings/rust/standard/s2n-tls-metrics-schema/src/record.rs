@@ -93,6 +93,15 @@ pub struct FrozenHandshakeRecord {
     #[serde(default)]
     pub supported_signatures: FrozenCounter<SIGNATURE_COUNT, Signature>,
 
+    /// Groups of the key shares in the client's first ClientHello. This
+    /// still reflects the first ClientHello if a HelloRetryRequest occurred.
+    #[serde(default)]
+    pub key_share_groups: FrozenCounter<GROUP_COUNT, Group>,
+    /// Number of handshakes where the client sent more key shares than the
+    /// subscriber is able to observe.
+    #[serde(default)]
+    pub key_share_overflow: u64,
+
     #[serde(default)]
     pub server_leaf_cert_key: FrozenCounter<CERT_KEY_COUNT, CertKeyType>,
     #[serde(default)]
@@ -175,6 +184,8 @@ impl Default for FrozenHandshakeRecord {
             supported_ciphers: FrozenCounter::default(),
             supported_groups: FrozenCounter::default(),
             supported_signatures: FrozenCounter::default(),
+            key_share_groups: FrozenCounter::default(),
+            key_share_overflow: 0,
             server_leaf_cert_key: FrozenCounter::default(),
             server_leaf_cert_sig: FrozenCounter::default(),
             server_chain_cert_key: FrozenCounter::default(),
@@ -242,6 +253,8 @@ impl metrique_writer::Entry for FrozenHandshakeRecord {
         write_counter(&self.supported_ciphers, &supported::CIPHERS, writer);
         write_counter(&self.supported_groups, &supported::GROUPS, writer);
         write_counter(&self.supported_signatures, &supported::SIGNATURES, writer);
+        write_counter(&self.key_share_groups, &names::KEY_SHARE_GROUPS, writer);
+        writer.value(names::KEY_SHARE_OVERFLOW, &self.key_share_overflow);
         write_counter(
             &self.server_leaf_cert_key,
             &names::cert::SERVER_LEAF_KEY,
@@ -401,6 +414,8 @@ mod tests {
         assert_eq!(record.supported_ciphers, FrozenCounter::default());
         assert_eq!(record.supported_groups, FrozenCounter::default());
         assert_eq!(record.supported_signatures, FrozenCounter::default());
+        assert_eq!(record.key_share_groups, FrozenCounter::default());
+        assert_eq!(record.key_share_overflow, 0);
 
         assert_eq!(record.sslv2_client_hello, 0);
         assert_eq!(record.compatibility_general20251201, 0);
