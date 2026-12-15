@@ -23,6 +23,8 @@ pub mod callbacks;
 pub mod cert_authorities;
 pub mod cert_chain;
 pub mod client_hello;
+#[cfg(feature = "unstable-client_session_store")]
+pub mod client_session_store;
 pub mod config;
 pub mod connection;
 pub mod enums;
