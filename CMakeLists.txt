@@ -634,6 +634,10 @@ if (BUILD_TESTING)
             # data, so the peer sees an I/O error instead of the buffered alert.
             s2n_drain_alert_test
 
+            # Tests that use POSIX sockets and poll(), and that depend on unread
+            # data staying readable after the peer closes the connection
+            s2n_recv_after_send_failure_test
+
             # Tests that require seccomp which is only available on Linux
             s2n_seccomp_failure_test
 
