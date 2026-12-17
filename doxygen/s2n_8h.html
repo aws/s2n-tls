@@ -31,7 +31,7 @@ mermaid.initialize({ startOnLoad: true, theme: theme });
  <tr id="projectrow">
   <td id="projectlogo"><img alt="Logo" src="s2n-logo-github.svg"/></td>
   <td id="projectalign">
-   <div id="projectname">AWS s2n-tls<span id="projectnumber">&#160;v1.7.16-28c45b23</span>
+   <div id="projectname">AWS s2n-tls<span id="projectnumber">&#160;v1.7.16-536e4cee</span>
    </div>
    <div id="projectbrief">s2n-tls is a C99 implementation of the TLS/SSL protocols that is designed to be simple, small, fast, and with security as a priority.</div>
   </td>
@@ -10535,7 +10535,7 @@ Safety</h1>
   <table class="params">
     <tr><td class="paramname">psk</td><td>A pointer to the pre-shared key, created with <span class="tt"><a class="el" href="#ab2213d536228ff00449ecef87ca6006c">s2n_external_psk_new</a></span>. </td></tr>
     <tr><td class="paramname">application_protocol</td><td>A pointer to the associated application protocol data. This data will be copied. </td></tr>
-    <tr><td class="paramname">size</td><td>The size of the data to read from the <span class="tt">application_protocol</span> pointer. </td></tr>
+    <tr><td class="paramname">size</td><td>The size of the data to read from the <span class="tt">application_protocol</span> pointer. This must equal the length of the negotiated protocol (<span class="tt">strlen</span>) and exclude any null terminator, so do not pass <span class="tt">sizeof</span> of a string literal. </td></tr>
   </table>
   </dd>
 </dl>
