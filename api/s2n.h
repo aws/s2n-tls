@@ -3818,7 +3818,9 @@ S2N_API int s2n_psk_configure_early_data(struct s2n_psk *psk, uint32_t max_early
  *
  * @param psk A pointer to the pre-shared key, created with `s2n_external_psk_new`.
  * @param application_protocol A pointer to the associated application protocol data. This data will be copied.
- * @param size The size of the data to read from the `application_protocol` pointer.
+ * @param size The size of the data to read from the `application_protocol` pointer. This must equal
+ * the length of the negotiated protocol (`strlen`) and exclude any null terminator, so do not pass
+ * `sizeof` of a string literal.
  * @returns A POSIX error signal. If successful, the application protocol was set.
  */
 S2N_API int s2n_psk_set_application_protocol(struct s2n_psk *psk, const uint8_t *application_protocol, uint8_t size);
