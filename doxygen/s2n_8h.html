@@ -31,7 +31,7 @@ mermaid.initialize({ startOnLoad: true, theme: theme });
  <tr id="projectrow">
   <td id="projectlogo"><img alt="Logo" src="s2n-logo-github.svg"/></td>
   <td id="projectalign">
-   <div id="projectname">AWS s2n-tls<span id="projectnumber">&#160;v1.7.16-536e4cee</span>
+   <div id="projectname">AWS s2n-tls<span id="projectnumber">&#160;v1.7.16-47786a6b</span>
    </div>
    <div id="projectbrief">s2n-tls is a C99 implementation of the TLS/SSL protocols that is designed to be simple, small, fast, and with security as a priority.</div>
   </td>
@@ -371,6 +371,7 @@ Functions</h2></td></tr>
 <tr class="memitem:a59be9ad4336811d9910f07bb74edb364" id="r_a59be9ad4336811d9910f07bb74edb364"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#a59be9ad4336811d9910f07bb74edb364">s2n_config_set_ticket_decrypt_key_lifetime</a> (struct s2n_config *config, uint64_t lifetime_in_secs)</td></tr>
 <tr class="memitem:ae6d6a59a875a39fdd9f81ae02595173d" id="r_ae6d6a59a875a39fdd9f81ae02595173d"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#ae6d6a59a875a39fdd9f81ae02595173d">s2n_config_add_ticket_crypto_key</a> (struct s2n_config *config, const uint8_t *name, uint32_t name_len, uint8_t *key, uint32_t key_len, uint64_t intro_time_in_seconds_from_epoch)</td></tr>
 <tr class="memitem:a83b61c7518ebbb88cf0c481dd3412b48" id="r_a83b61c7518ebbb88cf0c481dd3412b48"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#a83b61c7518ebbb88cf0c481dd3412b48">s2n_config_require_ticket_forward_secrecy</a> (struct s2n_config *config, bool enabled)</td></tr>
+<tr class="memitem:a40b453b4df31344c8e778a2ffce1c6d3" id="r_a40b453b4df31344c8e778a2ffce1c6d3"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#a40b453b4df31344c8e778a2ffce1c6d3">s2n_config_set_client_auth_resumption</a> (struct s2n_config *config, bool enabled)</td></tr>
 <tr class="memitem:a99493d7c1f33f5f5390dd0fdd95ab431" id="r_a99493d7c1f33f5f5390dd0fdd95ab431"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#a99493d7c1f33f5f5390dd0fdd95ab431">s2n_config_set_ctx</a> (struct s2n_config *config, void *ctx)</td></tr>
 <tr class="memitem:ab325136d7c254e6f72d2a134ad59f759" id="r_ab325136d7c254e6f72d2a134ad59f759"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#ab325136d7c254e6f72d2a134ad59f759">s2n_config_get_ctx</a> (struct s2n_config *config, void **ctx)</td></tr>
 <tr class="memitem:a58005ebdc3e4caf6b6f40321bbc5b1e5" id="r_a58005ebdc3e4caf6b6f40321bbc5b1e5"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> struct s2n_connection *&#160;</td><td class="memItemRight"><a class="el" href="#a58005ebdc3e4caf6b6f40321bbc5b1e5">s2n_connection_new</a> (<a class="el" href="#a77a64e3b657f90d221c5faf99c643cdb">s2n_mode</a> mode)</td></tr>
@@ -4883,6 +4884,48 @@ s2n-tls has never supported compression methods in any TLS version and therefore
 
 </div>
 </div>
+<a id="a40b453b4df31344c8e778a2ffce1c6d3" name="a40b453b4df31344c8e778a2ffce1c6d3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a40b453b4df31344c8e778a2ffce1c6d3">&#9670;&#160;</a></span>s2n_config_set_client_auth_resumption()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int s2n_config_set_client_auth_resumption </td>
+          <td>(</td>
+          <td class="paramtype">struct s2n_config *</td>          <td class="paramname"><span class="paramname"><em>config</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>enabled</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel extern">extern</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>Allows TLS1.3 session resumption on connections with <span class="tt">S2N_CERT_AUTH_REQUIRED</span>.</p>
+<p>This must NEVER be used if client authentication distinguishes between multiple client identities. A resumed connection does not track the client certificate: <span class="tt"><a class="el" href="#a249408b5a39897276524176bb951dba5">s2n_connection_client_cert_used()</a></span> returns 0 and no client certificate chain is available. Resumption only shows that a client certificate was verified in an earlier handshake (or received, if certificate verification is disabled). Revocation and expiry are not checked again, so keep session ticket key lifetimes and the keying material lifetime (<span class="tt"><a class="el" href="#a37cb3fbcfef883aa637322152fe75819">s2n_connection_set_server_keying_material_lifetime()</a></span>) short.</p>
+<p>Servers that share a session ticket key accept each other's tickets. Use a separate ticket key for each set of trusted client certificate authorities.</p>
+<p>Tickets are only issued after a handshake that verified a client certificate, or after a resumption, and are only accepted by connections with <span class="tt">S2N_CERT_AUTH_REQUIRED</span> and this option enabled. Connections with <span class="tt">S2N_CERT_AUTH_OPTIONAL</span> neither issue nor accept tickets. TLS1.2 is not supported.</p>
+<dl class="section note"><dt>Note</dt><dd>The default behavior is that resumption is not allowed with client authentication.</dd></dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">config</td><td>The config object being updated </td></tr>
+    <tr><td class="paramname">enabled</td><td>Indicates if TLS1.3 session resumption is allowed with <span class="tt">S2N_CERT_AUTH_REQUIRED</span> </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>S2N_SUCCESS on success. S2N_FAILURE on failure </dd></dl>
+
+</div>
+</div>
 <a id="a923be772e04a448409f93d4cf234ca33" name="a923be772e04a448409f93d4cf234ca33"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a923be772e04a448409f93d4cf234ca33">&#9670;&#160;</a></span>s2n_config_set_client_auth_type()</h2>
 
@@ -5702,6 +5745,7 @@ This setting only affects outgoing records. It does not limit the size of record
 </div><div class="memdoc">
 <p>Enable or disable session caching.</p>
 <dl class="section note"><dt>Note</dt><dd>Session caching will not be turned on unless all three session cache callbacks are set prior to calling this function.</dd></dl>
+<p>A server only resumes a session if the client sends the same server name, compared as exact bytes, and the connection has the same client authentication type.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">config</td><td>The configuration object being updated </td></tr>
@@ -5824,6 +5868,7 @@ Safety</h1>
 </table>
 </div><div class="memdoc">
 <p>Enable or disable session resumption using session ticket.</p>
+<p>A server only resumes a session if the client sends the same server name, compared as exact bytes, and the connection has the same client authentication type.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">config</td><td>The configuration object being updated </td></tr>

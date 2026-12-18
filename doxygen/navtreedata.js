@@ -57,7 +57,7 @@ var NAVTREE =
 var NAVTREEINDEX =
 [
 "deprecated.html",
-"s2n_8h.html#aafa9d12438841f2a47907b244eccd7cc"
+"s2n_8h.html#aaf779e2e30ec1881f5f63bfae5dc3303"
 ];
 
 const SYNCONMSG = 'click to disable panel synchronization';

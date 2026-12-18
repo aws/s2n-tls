@@ -151,6 +151,7 @@ var s2n_8h =
     [ "s2n_config_set_cert_tiebreak_callback", "s2n_8h.html#a08f2dab761bbb4b3eec095763a28f7af", null ],
     [ "s2n_config_set_check_stapled_ocsp_response", "s2n_8h.html#affff244d7ed6f3b8d1f885df1b307f4e", null ],
     [ "s2n_config_set_cipher_preferences", "s2n_8h.html#a3afea5198d804621399d8fd9875cfdb0", null ],
+    [ "s2n_config_set_client_auth_resumption", "s2n_8h.html#a40b453b4df31344c8e778a2ffce1c6d3", null ],
     [ "s2n_config_set_client_auth_type", "s2n_8h.html#a923be772e04a448409f93d4cf234ca33", null ],
     [ "s2n_config_set_client_hello_cb", "s2n_8h.html#aaae98777bf82821ce4d1989d224a50c0", null ],
     [ "s2n_config_set_client_hello_cb_mode", "s2n_8h.html#a0e005fa4cdf98cbf99dac6f592f7b39b", null ],
