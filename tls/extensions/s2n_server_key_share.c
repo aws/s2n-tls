@@ -293,7 +293,9 @@ static int s2n_server_key_share_recv_ecc(struct s2n_connection *conn, uint16_t n
      *# that in the HelloRetryRequest. If this check fails, the client MUST
      *# abort the handshake with an "illegal_parameter" alert.
      **/
-    if (s2n_is_hello_retry_handshake(conn) && !s2n_is_hello_retry_message(conn)) {
+    bool retry_selected_group = server_ecc_evp_params->negotiated_curve != NULL
+            || conn->kex_params.server_kem_group_params.kem_group != NULL;
+    if (s2n_is_hello_retry_handshake(conn) && !s2n_is_hello_retry_message(conn) && retry_selected_group) {
         POSIX_ENSURE_REF(server_ecc_evp_params->negotiated_curve);
         const struct s2n_ecc_named_curve *previous_negotiated_curve = server_ecc_evp_params->negotiated_curve;
         POSIX_ENSURE(negotiated_curve == previous_negotiated_curve,
