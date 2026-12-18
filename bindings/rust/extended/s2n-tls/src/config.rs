@@ -1177,6 +1177,22 @@ impl Builder {
         Ok(self)
     }
 
+    /// Allows a server that requires client authentication to issue and accept
+    /// TLS1.3 session tickets.
+    ///
+    /// Tickets are only issued after the client certificate has been verified,
+    /// and are bound to the server's client auth type and server name.
+    ///
+    /// WARNING: this must not be used if client authentication distinguishes
+    /// between multiple client identities. A resumed connection has no client
+    /// certificate.
+    ///
+    /// Corresponds to [`s2n_config_set_client_auth_resumption`].
+    pub fn set_client_auth_resumption(&mut self, enabled: bool) -> Result<&mut Self, Error> {
+        unsafe { s2n_config_set_client_auth_resumption(self.as_mut_ptr(), enabled).into_result() }?;
+        Ok(self)
+    }
+
     pub fn build(mut self) -> Result<Config, Error> {
         if self.load_system_certs {
             unsafe {

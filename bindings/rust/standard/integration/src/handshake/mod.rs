@@ -3,6 +3,7 @@
 
 mod cert_aware_sig_selection;
 mod cert_retrieval;
+mod client_auth_resumption;
 mod group_getters;
 mod group_negotiation;
 mod handshake_failure_errors;
