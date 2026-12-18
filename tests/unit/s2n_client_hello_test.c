@@ -301,6 +301,42 @@ int main(int argc, char **argv)
         s2n_disable_tls13_in_test();
     };
 
+    /* Test getting the key share extension from the client hello */
+    if (s2n_is_tls13_fully_supported()) {
+        EXPECT_SUCCESS(s2n_enable_tls13_in_test());
+        DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config);
+        EXPECT_SUCCESS(s2n_config_set_cipher_preferences(config, "20240503"));
+        EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config, ecdsa_chain_and_key));
+
+        DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                s2n_connection_ptr_free);
+        EXPECT_SUCCESS(s2n_connection_set_config(server_conn, config));
+        DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT),
+                s2n_connection_ptr_free);
+        EXPECT_SUCCESS(s2n_connection_set_config(client_conn, config));
+
+        EXPECT_SUCCESS(s2n_client_hello_send(client_conn));
+        EXPECT_SUCCESS(s2n_stuffer_copy(&client_conn->handshake.io,
+                &server_conn->handshake.io, s2n_stuffer_data_available(&client_conn->handshake.io)));
+        EXPECT_SUCCESS(s2n_client_hello_recv(server_conn));
+
+        /* The 20240503 policy sends a single secp256r1 key share: a 2-byte list length,
+         * then the group, the share length and the 65-byte uncompressed point.
+         */
+        const uint8_t expected_prefix[] = { 0x00, 0x45, 0x00, 0x17, 0x00, 0x41, 0x04 };
+        const ssize_t expected_length = 2 + 4 + 65;
+        EXPECT_EQUAL(s2n_client_hello_get_extension_length(&server_conn->client_hello, S2N_EXTENSION_KEY_SHARE),
+                expected_length);
+
+        uint8_t key_share[256] = { 0 };
+        EXPECT_EQUAL(s2n_client_hello_get_extension_by_id(&server_conn->client_hello,
+                             S2N_EXTENSION_KEY_SHARE, key_share, sizeof(key_share)),
+                expected_length);
+        EXPECT_BYTEARRAY_EQUAL(key_share, expected_prefix, sizeof(expected_prefix));
+        EXPECT_SUCCESS(s2n_disable_tls13_in_test());
+    };
+
     /* Test generating session id */
     {
         const uint8_t test_session_id[S2N_TLS_SESSION_ID_MAX_LEN] = { 7 };
