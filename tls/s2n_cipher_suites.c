@@ -1193,25 +1193,37 @@ bool s2n_cipher_suite_uses_chacha20_alg(struct s2n_cipher_suite *cipher_suite)
     return cipher_suite && cipher_suite->record_alg && cipher_suite->record_alg->cipher == &s2n_chacha20_poly1305;
 }
 
-/* Iff the server has enabled allow_chacha20_boosting and the client has a chacha20 cipher suite as its most
- * preferred cipher suite, then we have mutual chacha20 boosting support.
+/* Iff the server has enabled allow_chacha20_boosting and the client's most preferred cipher suite that is
+ * enabled in the server's cipher preferences is a chacha20 cipher suite, then we have mutual chacha20
+ * boosting support.
+ *
+ * Client cipher suites that the server's cipher preferences do not enable, such as GREASE values,
+ * are skipped.
+ *= https://www.rfc-editor.org/rfc/rfc8446#section-4.1.2
+ *# If the list contains cipher suites that the server does not recognize, support, or wish to use,
+ *# the server MUST ignore those cipher suites and process the remaining ones as usual.
  */
 static S2N_RESULT s2n_validate_chacha20_boosting(const struct s2n_cipher_preferences *cipher_preferences, const uint8_t *wire,
-        uint32_t cipher_suite_len)
+        uint32_t count, uint32_t cipher_suite_len)
 {
     RESULT_ENSURE_REF(cipher_preferences);
     RESULT_ENSURE_REF(wire);
 
     RESULT_ENSURE_EQ(cipher_preferences->allow_chacha20_boosting, true);
 
-    const uint8_t *clients_first_cipher_iana = wire + cipher_suite_len - S2N_TLS_CIPHER_SUITE_LEN;
+    for (size_t i = 0; i < count; i++) {
+        const uint8_t *theirs = wire + (i * cipher_suite_len) + (cipher_suite_len - S2N_TLS_CIPHER_SUITE_LEN);
 
-    struct s2n_cipher_suite *client_first_cipher_suite = NULL;
-    RESULT_GUARD(s2n_cipher_suite_from_iana(clients_first_cipher_iana, S2N_TLS_CIPHER_SUITE_LEN, &client_first_cipher_suite));
-    RESULT_ENSURE_REF(client_first_cipher_suite);
+        for (size_t j = 0; j < cipher_preferences->count; j++) {
+            struct s2n_cipher_suite *ours = cipher_preferences->suites[j];
+            if (s2n_constant_time_equals(ours->iana_value, theirs, S2N_TLS_CIPHER_SUITE_LEN)) {
+                RESULT_ENSURE_EQ(s2n_cipher_suite_uses_chacha20_alg(ours), true);
+                return S2N_RESULT_OK;
+            }
+        }
+    }
 
-    RESULT_ENSURE_EQ(s2n_cipher_suite_uses_chacha20_alg(client_first_cipher_suite), true);
-    return S2N_RESULT_OK;
+    RESULT_BAIL(S2N_ERR_CIPHER_NOT_SUPPORTED);
 }
 
 static int s2n_set_cipher_as_server(struct s2n_connection *conn, uint8_t *wire, uint32_t count, uint32_t cipher_suite_len)
@@ -1258,7 +1270,7 @@ static int s2n_set_cipher_as_server(struct s2n_connection *conn, uint8_t *wire, 
     const struct s2n_cipher_preferences *cipher_preferences = security_policy->cipher_preferences;
     POSIX_ENSURE_REF(cipher_preferences);
 
-    bool try_chacha20_boosting = s2n_result_is_ok(s2n_validate_chacha20_boosting(cipher_preferences, wire, cipher_suite_len));
+    bool try_chacha20_boosting = s2n_result_is_ok(s2n_validate_chacha20_boosting(cipher_preferences, wire, count, cipher_suite_len));
 
     /*
      * s2n only respects server preference order and chooses the server's
