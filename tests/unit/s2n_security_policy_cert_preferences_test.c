@@ -300,6 +300,21 @@ int main(int argc, char **argv)
             /* assert that the security policy was not changed */
             EXPECT_EQUAL(config->security_policy, default_sp);
         };
+        /* configure security policy then set an invalid default cert */
+        {
+            DEFER_CLEANUP(struct s2n_cert_chain_and_key *valid_cert = NULL, s2n_cert_chain_and_key_ptr_free);
+            EXPECT_SUCCESS(s2n_test_cert_permutation_load_server_chain(&valid_cert,
+                    "ec", "ecdsa", "p384", "sha384"));
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new_minimal(), s2n_config_ptr_free);
+            EXPECT_SUCCESS(s2n_config_set_cipher_preferences(config, "rfc9151"));
+            EXPECT_SUCCESS(s2n_config_set_cert_chain_and_key_defaults(config, &valid_cert, 1));
+            EXPECT_FAILURE_WITH_ERRNO(s2n_config_set_cert_chain_and_key_defaults(config, &invalid_cert, 1),
+                    S2N_ERR_SECURITY_POLICY_INCOMPATIBLE_CERT);
+            /* assert that the previous defaults were not changed */
+            EXPECT_EQUAL(s2n_config_get_num_default_certs(config), 1);
+            EXPECT_EQUAL(config->default_certs_by_type.certs[S2N_PKEY_TYPE_ECDSA], valid_cert);
+            EXPECT_OK(s2n_config_validate_loaded_certificates(config, config->security_policy));
+        };
     };
 
     /* default policy check: ensure that the default security policy doesn't 
