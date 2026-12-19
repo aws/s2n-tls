@@ -349,6 +349,12 @@ int s2n_queue_reader_handshake_failure_alert(struct s2n_connection *conn)
     return S2N_SUCCESS;
 }
 
+int s2n_queue_reader_decode_error_alert(struct s2n_connection *conn)
+{
+    POSIX_GUARD_RESULT(s2n_queue_reader_alert(conn, S2N_TLS_ALERT_DECODE_ERROR));
+    return S2N_SUCCESS;
+}
+
 S2N_RESULT s2n_queue_reader_no_renegotiation_alert(struct s2n_connection *conn)
 {
     /**
