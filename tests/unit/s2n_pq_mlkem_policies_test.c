@@ -300,22 +300,23 @@ int main(int argc, char **argv)
     }
 
     /* Self-talk tests for `cnsa_2` and `cnsa_1_2_interop` policies on supported libcryptos. */
-    if (s2n_is_tls13_fully_supported() && s2n_libcrypto_supports_mlkem() && s2n_mldsa_is_supported()) {
+    if (s2n_is_tls13_fully_supported() && s2n_libcrypto_supports_mlkem()) {
         DEFER_CLEANUP(struct s2n_cert_chain_and_key *ecdsa_sha384_chain_and_key = NULL, s2n_cert_chain_and_key_ptr_free);
         EXPECT_SUCCESS(s2n_test_cert_permutation_load_server_chain(&ecdsa_sha384_chain_and_key, "ec", "ecdsa", "p384", "sha384"));
         const char *ecdsa_sha384_cert = "../pems/permutations/ec_ecdsa_p384_sha384/server-chain.pem";
 
         DEFER_CLEANUP(struct s2n_cert_chain_and_key *mldsa44_chain_and_key = NULL, s2n_cert_chain_and_key_ptr_free);
-        EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&mldsa44_chain_and_key, S2N_MLDSA44_CERT, S2N_MLDSA44_KEY));
-
         DEFER_CLEANUP(struct s2n_cert_chain_and_key *mldsa87_chain_and_key = NULL, s2n_cert_chain_and_key_ptr_free);
-        EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&mldsa87_chain_and_key, S2N_MLDSA87_CERT, S2N_MLDSA87_KEY));
+        if (s2n_mldsa_is_supported()) {
+            EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&mldsa44_chain_and_key, S2N_MLDSA44_CERT, S2N_MLDSA44_KEY));
+            EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&mldsa87_chain_and_key, S2N_MLDSA87_CERT, S2N_MLDSA87_KEY));
 
-        DEFER_CLEANUP(struct s2n_config *cnsa2_config = s2n_config_new(), s2n_config_ptr_free);
-        EXPECT_NOT_NULL(cnsa2_config);
-        /* `cnsa_2` policy only accepts ML-DSA-87 for signing. */
-        EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(cnsa2_config, mldsa44_chain_and_key));
-        EXPECT_FAILURE_WITH_ERRNO(s2n_config_set_cipher_preferences(cnsa2_config, "cnsa_2"), S2N_ERR_SECURITY_POLICY_INCOMPATIBLE_CERT);
+            DEFER_CLEANUP(struct s2n_config *cnsa2_config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(cnsa2_config);
+            /* `cnsa_2` policy only accepts ML-DSA-87 for signing. */
+            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(cnsa2_config, mldsa44_chain_and_key));
+            EXPECT_FAILURE_WITH_ERRNO(s2n_config_set_cipher_preferences(cnsa2_config, "cnsa_2"), S2N_ERR_SECURITY_POLICY_INCOMPATIBLE_CERT);
+        }
 
         /* clang-format off */
         struct {
@@ -421,23 +422,28 @@ int main(int argc, char **argv)
         /* clang-format on */
 
         for (int i = 0; i < s2n_array_len(test_cases); i++) {
-            DEFER_CLEANUP(struct s2n_config *server_config = s2n_config_new(), s2n_config_ptr_free);
-            EXPECT_NOT_NULL(server_config);
-            DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(), s2n_config_ptr_free);
-            EXPECT_NOT_NULL(client_config);
-
+            struct s2n_cert_chain_and_key *server_cert = ecdsa_sha384_chain_and_key;
+            const char *ca_file = ecdsa_sha384_cert;
             if (strcmp(test_cases[i].server_policy, "test_all") == 0) {
                 /* Client side `cnsa_2` failure case: server sends an ML-DSA-44 cert. */
-                EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(server_config, mldsa44_chain_and_key));
-                EXPECT_SUCCESS(s2n_config_set_verification_ca_location(client_config, S2N_MLDSA44_CERT, NULL));
+                server_cert = mldsa44_chain_and_key;
+                ca_file = S2N_MLDSA44_CERT;
             } else if (strcmp(test_cases[i].server_name, "LAMPS WG") == 0) {
                 /* "LAMPS WG" is the server name used by the RFC ML-DSA test certificate. */
-                EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(server_config, mldsa87_chain_and_key));
-                EXPECT_SUCCESS(s2n_config_set_verification_ca_location(client_config, S2N_MLDSA87_CERT, NULL));
-            } else {
-                EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(server_config, ecdsa_sha384_chain_and_key));
-                EXPECT_SUCCESS(s2n_config_set_verification_ca_location(client_config, ecdsa_sha384_cert, NULL));
+                server_cert = mldsa87_chain_and_key;
+                ca_file = S2N_MLDSA87_CERT;
             }
+            /* ML-DSA certificates are only loaded on supported libcryptos. */
+            if (server_cert == NULL) {
+                continue;
+            }
+
+            DEFER_CLEANUP(struct s2n_config *server_config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(server_config);
+            EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(server_config, server_cert));
+            DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(client_config);
+            EXPECT_SUCCESS(s2n_config_set_verification_ca_location(client_config, ca_file, NULL));
 
             DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
             EXPECT_NOT_NULL(client_conn);
