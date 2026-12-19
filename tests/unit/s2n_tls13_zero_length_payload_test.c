@@ -80,7 +80,7 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_flush(server_conn, &blocked));
         EXPECT_TRUE(s2n_stuffer_data_available(&server_to_client) > 0);
 
-        uint8_t record_type = 0;
+        s2n_record_type record_type = 0;
         int isSSLv2 = 0;
 
         EXPECT_SUCCESS(s2n_read_full_record(server_conn, &record_type, &isSSLv2));

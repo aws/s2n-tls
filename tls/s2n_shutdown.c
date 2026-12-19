@@ -124,7 +124,7 @@ int s2n_shutdown(struct s2n_connection *conn, s2n_blocked_status *blocked)
     }
 
     /* Wait for the peer's close_notify. */
-    uint8_t record_type = 0;
+    s2n_record_type record_type = 0;
     int isSSLv2 = false;
     *blocked = S2N_BLOCKED_ON_READ;
     while (!s2n_atomic_flag_test(&conn->close_notify_received)) {

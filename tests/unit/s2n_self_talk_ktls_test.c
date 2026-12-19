@@ -352,7 +352,7 @@ int main(int argc, char **argv)
             /* TLS1.3 and TLS1.2 have different expectations for control messages */
             EXPECT_EQUAL(reader->actual_protocol_version, S2N_TLS12);
 
-            const uint8_t test_record_type = TLS_CHANGE_CIPHER_SPEC;
+            const s2n_record_type test_record_type = TLS_CHANGE_CIPHER_SPEC;
             uint8_t control_record_data[] = "control record data";
             struct s2n_blob control_record = { 0 };
             EXPECT_SUCCESS(s2n_blob_init(&control_record, control_record_data,
@@ -433,7 +433,7 @@ int main(int argc, char **argv)
          * handshake messages if not using tickets, so they make a good test case.
          */
         {
-            const uint8_t test_record_type = TLS_HANDSHAKE;
+            const s2n_record_type test_record_type = TLS_HANDSHAKE;
             uint8_t control_record_data[10 + TLS_HANDSHAKE_HEADER_LENGTH] = {
                 /* handshake message type */
                 TLS_SERVER_NEW_SESSION_TICKET,
