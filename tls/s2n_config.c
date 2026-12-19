@@ -22,6 +22,7 @@
 #include <time.h>
 
 #include "api/unstable/allow_ip_in_cn.h"
+#include "api/unstable/alpn.h"
 #include "api/unstable/custom_x509_extensions.h"
 #include "api/unstable/npn.h"
 #include "crypto/s2n_certificate.h"
@@ -472,6 +473,13 @@ int s2n_config_allow_ip_in_cn(struct s2n_config *config)
 {
     POSIX_ENSURE(config, S2N_ERR_INVALID_ARGUMENT);
     config->allow_ip_in_cn = true;
+    return S2N_SUCCESS;
+}
+
+int s2n_config_set_strict_alpn(struct s2n_config *config, bool enabled)
+{
+    POSIX_ENSURE(config, S2N_ERR_INVALID_ARGUMENT);
+    config->strict_alpn = enabled;
     return S2N_SUCCESS;
 }
 

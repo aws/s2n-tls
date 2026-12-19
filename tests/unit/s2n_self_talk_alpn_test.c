@@ -14,8 +14,10 @@
  */
 
 #include "api/s2n.h"
+#include "api/unstable/alpn.h"
 #include "s2n_test.h"
 #include "testlib/s2n_testlib.h"
+#include "tls/s2n_alerts.h"
 #include "tls/s2n_connection.h"
 #include "tls/s2n_handshake.h"
 #include "utils/s2n_safety.h"
@@ -145,6 +147,98 @@ int main(int argc, char **argv)
          */
         EXPECT_STRING_EQUAL(s2n_get_application_protocol(server), protocols[2]);
     }
+
+    /* Test that a server with strict ALPN enabled rejects a non-matching ALPN request
+     * with a fatal "no_application_protocol" alert, in both TLS1.2 and TLS1.3.
+     */
+    {
+        DEFER_CLEANUP(struct s2n_config *strict_config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(strict_config);
+        EXPECT_SUCCESS(s2n_config_set_protocol_preferences(strict_config, protocols,
+                s2n_array_len(protocols)));
+        EXPECT_SUCCESS(s2n_config_set_cipher_preferences(strict_config, "default_tls13"));
+        EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(strict_config, chain_and_key));
+        EXPECT_SUCCESS(s2n_config_set_strict_alpn(strict_config, true));
+
+        const char *client_policies[] = { "test_all_tls12", "default_tls13" };
+        const uint8_t expected_versions[] = { S2N_TLS12, S2N_TLS13 };
+
+        for (size_t policy_i = 0; policy_i < s2n_array_len(client_policies); policy_i++) {
+            if (expected_versions[policy_i] == S2N_TLS13 && !s2n_is_tls13_fully_supported()) {
+                continue;
+            }
+
+            /* Clients that don't send ALPN or share a protocol are unaffected */
+            for (size_t i = 0; i < 3; i++) {
+                DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(), s2n_config_ptr_free);
+                EXPECT_NOT_NULL(client_config);
+                EXPECT_SUCCESS(s2n_config_set_cipher_preferences(client_config, client_policies[policy_i]));
+                EXPECT_SUCCESS(s2n_config_set_protocol_preferences(client_config,
+                        test_cases[i].client_protocols, test_cases[i].client_protocol_count));
+                EXPECT_SUCCESS(s2n_config_disable_x509_verification(client_config));
+
+                DEFER_CLEANUP(struct s2n_connection *client = s2n_connection_new(S2N_CLIENT),
+                        s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(client);
+                EXPECT_SUCCESS(s2n_connection_set_config(client, client_config));
+
+                DEFER_CLEANUP(struct s2n_connection *server = s2n_connection_new(S2N_SERVER),
+                        s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(server);
+                EXPECT_SUCCESS(s2n_connection_set_config(server, strict_config));
+
+                DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+                EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+                EXPECT_OK(s2n_connections_set_io_stuffer_pair(client, server, &io_pair));
+
+                EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server, client));
+                EXPECT_EQUAL(server->actual_protocol_version, expected_versions[policy_i]);
+                if (test_cases[i].expected_protocol == NULL) {
+                    EXPECT_NULL(s2n_get_application_protocol(server));
+                } else {
+                    EXPECT_STRING_EQUAL(s2n_get_application_protocol(server),
+                            test_cases[i].expected_protocol);
+                }
+            }
+
+            /* A client with no protocol in common is rejected */
+            {
+                DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(), s2n_config_ptr_free);
+                EXPECT_NOT_NULL(client_config);
+                EXPECT_SUCCESS(s2n_config_set_cipher_preferences(client_config, client_policies[policy_i]));
+                EXPECT_SUCCESS(s2n_config_set_protocol_preferences(client_config, mismatch_protocols,
+                        s2n_array_len(mismatch_protocols)));
+                EXPECT_SUCCESS(s2n_config_disable_x509_verification(client_config));
+
+                DEFER_CLEANUP(struct s2n_connection *client = s2n_connection_new(S2N_CLIENT),
+                        s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(client);
+                EXPECT_SUCCESS(s2n_connection_set_config(client, client_config));
+
+                DEFER_CLEANUP(struct s2n_connection *server = s2n_connection_new(S2N_SERVER),
+                        s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(server);
+                EXPECT_SUCCESS(s2n_connection_set_config(server, strict_config));
+                EXPECT_SUCCESS(s2n_connection_set_blinding(server, S2N_SELF_SERVICE_BLINDING));
+
+                DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+                EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+                EXPECT_OK(s2n_connections_set_io_stuffer_pair(client, server, &io_pair));
+
+                EXPECT_FAILURE_WITH_ERRNO(s2n_negotiate_test_server_and_client(server, client),
+                        S2N_ERR_NO_APPLICATION_PROTOCOL);
+                EXPECT_NULL(s2n_get_application_protocol(server));
+
+                /* Remove blinding so that the alert can be sent immediately */
+                server->delay = 0;
+                s2n_blocked_status blocked = S2N_NOT_BLOCKED;
+                EXPECT_SUCCESS(s2n_shutdown_send(server, &blocked));
+
+                EXPECT_FAILURE_WITH_ERRNO(s2n_negotiate(client, &blocked), S2N_ERR_ALERT);
+                EXPECT_EQUAL(s2n_connection_get_alert(client), S2N_TLS_ALERT_NO_APPLICATION_PROTOCOL);
+            };
+        }
+    };
 
     END_TEST();
 
