@@ -33,7 +33,7 @@ async fn handshake_with_domain(
     Ok(client.connect(domain, stream).await?)
 }
 
-#[cfg(feature = "pq")]
+// Requires a libcrypto that supports ML-KEM.
 mod kms_pq {
     use super::*;
 
