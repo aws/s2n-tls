@@ -358,6 +358,7 @@ impl Group {
     pub const X25519MLKEM768: Self = Group(U16::new(4588));
     pub const SecP384r1MLKEM1024: Self = Group(U16::new(4589));
 
+    pub const MLKEM768: Self = Group(U16::new(513));
     pub const MLKEM1024: Self = Group(U16::new(514));
 
     pub fn known_description(&self) -> Option<&'static str> {
@@ -546,7 +547,7 @@ pub const CIPHERS_AVAILABLE_IN_S2N: [CipherInformation; 36] = [
     CipherInformation::new("TLS_RSA_WITH_RC4_128_SHA", [0, 5], "RC4-SHA"),
 ];
 
-pub const GROUPS_AVAILABLE_IN_S2N: [GroupInformation; 8] = [
+pub const GROUPS_AVAILABLE_IN_S2N: [GroupInformation; 9] = [
     GroupInformation::new("MLKEM1024", 514),
     GroupInformation::new("SecP256r1MLKEM768", 4587),
     GroupInformation::new("SecP384r1MLKEM1024", 4589),
@@ -555,6 +556,7 @@ pub const GROUPS_AVAILABLE_IN_S2N: [GroupInformation; 8] = [
     GroupInformation::new("secp384r1", 24),
     GroupInformation::new("secp521r1", 25),
     GroupInformation::new("x25519", 29),
+    GroupInformation::new("MLKEM768", 513),
 ];
 
 pub const SIGNATURE_SCHEMES_AVAILABLE_IN_S2N: [SignatureSchemeInformation; 20] = [
@@ -794,6 +796,7 @@ mod tests {
             (Group::X25519MLKEM768, "X25519MLKEM768"),
             (Group::SecP384r1MLKEM1024, "SecP384r1MLKEM1024"),
             (Group::MLKEM1024, "MLKEM1024"),
+            (Group::MLKEM768, "MLKEM768"),
         ];
         for (constant, expected_name) in cases {
             assert_eq!(constant.known_description().unwrap(), *expected_name);
