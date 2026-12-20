@@ -19,6 +19,7 @@
 #include "crypto/s2n_pq.h"
 #include "s2n_test.h"
 #include "testlib/s2n_testlib.h"
+#include "tls/s2n_alerts.h"
 #include "tls/s2n_cipher_suites.h"
 #include "tls/s2n_connection.h"
 #include "tls/s2n_security_policies.h"
@@ -312,7 +313,8 @@ int main(int argc, char **argv)
 
         /* Simulate a TLSv11 client to trigger the fallback error */
         conn->actual_protocol_version = S2N_TLS11;
-        EXPECT_FAILURE(s2n_set_cipher_as_tls_server(conn, wire_ciphers_fallback, cipher_count_fallback));
+        EXPECT_FAILURE_WITH_ALERT(s2n_set_cipher_as_tls_server(conn, wire_ciphers_fallback, cipher_count_fallback),
+                S2N_ERR_FALLBACK_DETECTED, S2N_TLS_ALERT_INAPPROPRIATE_FALLBACK);
         EXPECT_EQUAL(conn->secure_renegotiation, 0);
         /* Cipher selection failed, so the placeholder suite is still installed. */
         EXPECT_EQUAL(conn->secure->cipher_suite, &s2n_null_cipher_suite);
