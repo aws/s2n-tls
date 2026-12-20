@@ -423,6 +423,30 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_cert_chain_and_key_free(rsa_pss_cert_chain));
     }
 
+    /* Test: signing fails if the signature algorithm does not match the key type */
+    {
+        struct s2n_cert_chain_and_key *ecdsa_cert_chain = NULL;
+        EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&ecdsa_cert_chain,
+                S2N_ECDSA_P384_PKCS1_CERT_CHAIN, S2N_ECDSA_P384_PKCS1_KEY));
+
+        s2n_stack_blob(signature, OUTPUT_DATA_SIZE, OUTPUT_DATA_SIZE);
+
+        EXPECT_ERROR_WITH_ERRNO(s2n_test_pkey_sign(S2N_SIGNATURE_ECDSA, S2N_HASH_SHA256,
+                                        rsa_cert_chain->private_key, &signature),
+                S2N_ERR_INVALID_SIGNATURE_ALGORITHM);
+        EXPECT_ERROR_WITH_ERRNO(s2n_test_pkey_sign(S2N_SIGNATURE_RSA_PSS_PSS, S2N_HASH_SHA256,
+                                        rsa_cert_chain->private_key, &signature),
+                S2N_ERR_INVALID_SIGNATURE_ALGORITHM);
+        EXPECT_ERROR_WITH_ERRNO(s2n_test_pkey_sign(S2N_SIGNATURE_RSA, S2N_HASH_SHA256,
+                                        ecdsa_cert_chain->private_key, &signature),
+                S2N_ERR_INVALID_SIGNATURE_ALGORITHM);
+        EXPECT_ERROR_WITH_ERRNO(s2n_test_pkey_sign(S2N_SIGNATURE_RSA_PSS_RSAE, S2N_HASH_SHA256,
+                                        ecdsa_cert_chain->private_key, &signature),
+                S2N_ERR_INVALID_SIGNATURE_ALGORITHM);
+
+        EXPECT_SUCCESS(s2n_cert_chain_and_key_free(ecdsa_cert_chain));
+    };
+
     EXPECT_SUCCESS(s2n_cert_chain_and_key_free(rsa_cert_chain));
     END_TEST();
 }
