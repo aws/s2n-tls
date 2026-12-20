@@ -51,7 +51,7 @@ impl ReceiverSecrets {
 
         for epoch_secret in key_map.values() {
             let psk_identity = PskIdentity::new(client_identity.session_name.blob(), epoch_secret)?;
-            if psk_identity == client_identity {
+            if psk_identity.ct_eq(&client_identity) {
                 let psk_secret =
                     epoch_secret.new_psk_secret(client_identity.session_name.blob())?;
                 return EpochSecret::psk_from_parts(psk_identity, psk_secret)

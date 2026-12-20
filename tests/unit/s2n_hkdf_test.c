@@ -445,6 +445,18 @@ int main(int argc, char **argv)
 
         EXPECT_SUCCESS(s2n_hkdf(&hmac, test->alg, &salt_blob, &in_key_blob, &info_blob, &out_result));
         EXPECT_EQUAL(memcmp(output_pad, actual_output_blob.data, actual_output_blob.size), 0);
+
+        /* An empty salt with NULL data gives the same result */
+        if (test->salt_len == 0) {
+            struct s2n_blob null_salt = { 0 };
+            EXPECT_SUCCESS(s2n_blob_init(&prk_result, prk_pad, sizeof(prk_pad)));
+            EXPECT_SUCCESS(s2n_hkdf_extract(&hmac, test->alg, &null_salt, &in_key_blob, &prk_result));
+            EXPECT_EQUAL(memcmp(prk_pad, actual_prk_blob.data, actual_prk_blob.size), 0);
+
+            EXPECT_SUCCESS(s2n_blob_init(&out_result, output_pad, sizeof(output_pad)));
+            EXPECT_SUCCESS(s2n_hkdf(&hmac, test->alg, &null_salt, &in_key_blob, &info_blob, &out_result));
+            EXPECT_EQUAL(memcmp(output_pad, actual_output_blob.data, actual_output_blob.size), 0);
+        }
     }
 
     /* Ensure that the PRK output size can't be set beyond its max size */
