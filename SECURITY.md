@@ -83,7 +83,7 @@ If you are unsure whether an issue is security-relevant, please err on the side 
 
 ### Constant-Time Operations
 
-s2n-tls makes a best effort to keep operations on secret data, such as CBC padding checks and comparisons of secret values, constant-time. This effort targets the C source level. s2n-tls doesn't promise that the the compilation resulting assembly on all platforms will indeed to be constant time.
+s2n-tls makes a best effort to keep operations on secret data, such as CBC padding checks and comparisons of secret values, constant-time. This effort targets the C source level. s2n-tls doesn't promise that the the compilation resulting assembly on all platforms will indeed be constant time.
 
 ## Prenotification Policy
 
