@@ -332,6 +332,8 @@ int main(int argc, char **argv)
         DEFER_CLEANUP(struct s2n_stuffer messages = { 0 }, s2n_stuffer_free);
         EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&messages, 0));
         client->tickets_to_send = 1;
+        /* Clients default to optional client auth; tickets are only issued without client auth */
+        EXPECT_SUCCESS(s2n_connection_set_client_auth_type(client, S2N_CERT_AUTH_NONE));
         EXPECT_OK(s2n_tls13_server_nst_write(client, &messages));
         EXPECT_OK(s2n_test_send_records(client, messages, fragment_size));
 
