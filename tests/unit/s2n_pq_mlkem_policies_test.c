@@ -292,7 +292,7 @@ int main(int argc, char **argv)
             EXPECT_SUCCESS(s2n_connection_set_io_pair(server_conn, &io_pair));
 
             EXPECT_FAILURE_WITH_ERRNO(s2n_negotiate_test_server_and_client(server_conn, client_conn),
-                    S2N_ERR_INVALID_SUPPORTED_GROUP_STATE);
+                    S2N_ERR_NO_MUTUALLY_SUPPORTED_GROUP);
             /* Assert server negotiated_curve and kem_group are both NULL. */
             EXPECT_NULL(server_conn->kex_params.server_ecc_evp_params.negotiated_curve);
             EXPECT_NULL(server_conn->kex_params.server_kem_group_params.kem_group);
@@ -351,7 +351,7 @@ int main(int argc, char **argv)
                 .client_policy = "20250721",
                 .server_policy = "cnsa_2",
                 .server_name = "LAMPS WG",
-                .expected_error = S2N_ERR_INVALID_SUPPORTED_GROUP_STATE,
+                .expected_error = S2N_ERR_NO_MUTUALLY_SUPPORTED_GROUP,
             },
             /* `test_pq_only` does not support ML-DSA-87. */
             {
