@@ -151,6 +151,39 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_stuffer_free(&extension));
     };
 
+    /* Client only accepts the exact encoding of TLS1.3 */
+    {
+        const struct {
+            uint16_t selected_version;
+            bool accepted;
+        } test_cases[] = {
+            { .selected_version = 0x0304, .accepted = true },
+            /* These also add up to 34 when converted via "major * 10 + minor" */
+            { .selected_version = 0x020E, .accepted = false },
+            { .selected_version = 0x0118, .accepted = false },
+            { .selected_version = 0x0022, .accepted = false },
+        };
+
+        for (size_t i = 0; i < s2n_array_len(test_cases); i++) {
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(client_conn, config));
+
+            DEFER_CLEANUP(struct s2n_stuffer extension = { 0 }, s2n_stuffer_free);
+            EXPECT_SUCCESS(s2n_stuffer_alloc(&extension, S2N_TLS_PROTOCOL_VERSION_LEN));
+            EXPECT_SUCCESS(s2n_stuffer_write_uint16(&extension, test_cases[i].selected_version));
+
+            if (test_cases[i].accepted) {
+                EXPECT_SUCCESS(s2n_server_supported_versions_extension.recv(client_conn, &extension));
+                EXPECT_EQUAL(client_conn->server_protocol_version, S2N_TLS13);
+            } else {
+                EXPECT_FAILURE_WITH_ERRNO(s2n_server_supported_versions_extension.recv(client_conn, &extension),
+                        S2N_ERR_BAD_MESSAGE);
+            }
+        }
+    };
+
     EXPECT_SUCCESS(s2n_config_free(config));
 
     END_TEST();

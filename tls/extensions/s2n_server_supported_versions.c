@@ -67,6 +67,12 @@ static int s2n_extensions_server_supported_versions_process(struct s2n_connectio
     uint8_t server_version_parts[S2N_TLS_PROTOCOL_VERSION_LEN] = { 0 };
     POSIX_GUARD(s2n_stuffer_read_bytes(extension, server_version_parts, S2N_TLS_PROTOCOL_VERSION_LEN));
 
+    /* The calculation of server_version is only unambiguous for known protocol versions.
+     * For example, both 0x0304 and 0x020E would become S2N_TLS13.
+     */
+    POSIX_ENSURE(server_version_parts[0] == 3, S2N_ERR_BAD_MESSAGE);
+    POSIX_ENSURE(server_version_parts[1] <= 4, S2N_ERR_BAD_MESSAGE);
+
     uint16_t server_version = (server_version_parts[0] * 10) + server_version_parts[1];
 
     /**
