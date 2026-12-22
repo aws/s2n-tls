@@ -37,7 +37,7 @@ Listening on localhost:8000
 
 Post-quantum algorithms are enabled by configuring a security policy (see [Security Policies](./ch06-security-policies.md)) that supports post-quantum algorithms. 
 
-Post quantum algorithms are enabled in the "default" policy. For previous defaults, see the "Default Policy History" section below.
+The "default" policy enables hybrid key exchange with ML-KEM. For previous defaults, see the "Default Policy History" section below.
 
 "cnsa_2" is derived from [Commercial National Security Algorithm (CNSA) Suite Profile for TLS 1.3](https://datatracker.ietf.org/doc/draft-becker-cnsa2-tls-profile/). This is a TLS 1.3 PQ only policy that requires pure ML-KEM-1024 for key exchange and ML-DSA-87 for signature and certificate verification.
 
@@ -58,7 +58,7 @@ Other available PQ policies are compared in the tables below.
 
 |        Version        | ML-DSA | ECDSA | RSA | RSA-PSS | Legacy SHA1 |
 |-----------------------|--------|-------|-----|---------|-------------|
-| default / 20251014    |   X    |   X   |  X  |    X    |             |
+| default / 20251014    |        |   X   |  X  |    X    |             |
 | 20250512              |   X    |   X   |  X  |    X    |             |
 | cnsa_2                |   87   |       |     |         |             |
 | cnsa_1_2_interop      |   87   |   X   |  X  |    X    |             |
