@@ -1316,8 +1316,10 @@ int s2n_config_set_initial_ticket_count(struct s2n_config *config, uint8_t num)
 {
     POSIX_ENSURE_REF(config);
 
-    config->initial_tickets_to_send = num;
+    /* Enabling tickets replaces a count of zero with the default of one ticket,
+     * so the requested count must be set afterwards. */
     POSIX_GUARD(s2n_config_set_session_tickets_onoff(config, true));
+    config->initial_tickets_to_send = num;
 
     return S2N_SUCCESS;
 }
