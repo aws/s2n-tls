@@ -53,6 +53,24 @@ static int s2n_test_session_ticket_callback(struct s2n_connection *conn, void *c
     return S2N_SUCCESS;
 }
 
+static int s2n_test_cache_store_callback(struct s2n_connection *conn, void *ctx, uint64_t ttl,
+        const void *key, uint64_t key_size, const void *value, uint64_t value_size)
+{
+    return S2N_SUCCESS;
+}
+
+static int s2n_test_cache_retrieve_callback(struct s2n_connection *conn, void *ctx,
+        const void *key, uint64_t key_size, void *value, uint64_t *value_size)
+{
+    return S2N_SUCCESS;
+}
+
+static int s2n_test_cache_delete_callback(struct s2n_connection *conn, void *ctx,
+        const void *key, uint64_t key_size)
+{
+    return S2N_SUCCESS;
+}
+
 static int mock_time(void *data, uint64_t *nanoseconds)
 {
     *nanoseconds = ticket_issue_time;
@@ -2011,27 +2029,62 @@ int main(int argc, char **argv)
 
     /* s2n_allowed_to_cache_connection */
     {
-        struct s2n_connection *conn = NULL;
-        EXPECT_NOT_NULL(conn = s2n_connection_new(S2N_SERVER));
-        struct s2n_config *config = NULL;
-        EXPECT_NOT_NULL(config = s2n_config_new());
-        EXPECT_SUCCESS(s2n_config_set_client_auth_type(config, S2N_CERT_AUTH_REQUIRED));
+        DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(conn);
+        DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config);
+        EXPECT_SUCCESS(s2n_config_set_client_auth_type(config, S2N_CERT_AUTH_NONE));
 
-        /* Turn session caching on */
-        config->use_session_cache = 1;
+        /* Turn session caching on without callbacks */
+        EXPECT_SUCCESS(s2n_config_set_session_cache_onoff(config, true));
         EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
 
-        /* Cannot cache connection if client auth is required */
+        /* Cannot cache connection unless all three callbacks are set */
         EXPECT_FALSE(s2n_allowed_to_cache_connection(conn));
 
+        EXPECT_SUCCESS(s2n_config_set_cache_store_callback(config, s2n_test_cache_store_callback, NULL));
+        EXPECT_FALSE(s2n_allowed_to_cache_connection(conn));
+
+        EXPECT_SUCCESS(s2n_config_set_cache_retrieve_callback(config, s2n_test_cache_retrieve_callback, NULL));
+        EXPECT_FALSE(s2n_allowed_to_cache_connection(conn));
+
+        /* Test missing store and missing retrieve callbacks individually */
+        {
+            DEFER_CLEANUP(struct s2n_config *partial_config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(partial_config);
+            EXPECT_SUCCESS(s2n_config_set_client_auth_type(partial_config, S2N_CERT_AUTH_NONE));
+            EXPECT_SUCCESS(s2n_config_set_session_cache_onoff(partial_config, true));
+            EXPECT_SUCCESS(s2n_config_set_cache_delete_callback(partial_config, s2n_test_cache_delete_callback, NULL));
+            EXPECT_SUCCESS(s2n_config_set_cache_retrieve_callback(partial_config, s2n_test_cache_retrieve_callback, NULL));
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, partial_config));
+            EXPECT_FALSE(s2n_allowed_to_cache_connection(conn));
+        };
+        {
+            DEFER_CLEANUP(struct s2n_config *partial_config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(partial_config);
+            EXPECT_SUCCESS(s2n_config_set_client_auth_type(partial_config, S2N_CERT_AUTH_NONE));
+            EXPECT_SUCCESS(s2n_config_set_session_cache_onoff(partial_config, true));
+            EXPECT_SUCCESS(s2n_config_set_cache_delete_callback(partial_config, s2n_test_cache_delete_callback, NULL));
+            EXPECT_SUCCESS(s2n_config_set_cache_store_callback(partial_config, s2n_test_cache_store_callback, NULL));
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, partial_config));
+            EXPECT_FALSE(s2n_allowed_to_cache_connection(conn));
+        };
+
+        EXPECT_SUCCESS(s2n_config_set_cache_delete_callback(config, s2n_test_cache_delete_callback, NULL));
+
+        /* Cannot cache connection if client auth is required */
+        EXPECT_SUCCESS(s2n_config_set_client_auth_type(config, S2N_CERT_AUTH_REQUIRED));
+        EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+        EXPECT_FALSE(s2n_allowed_to_cache_connection(conn));
+
+        /* Allowed to cache connection once all callbacks are set and client auth is not required */
         EXPECT_SUCCESS(s2n_config_set_client_auth_type(config, S2N_CERT_AUTH_NONE));
         EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
-
-        /* Allowed to cache connection if client auth is not required */
         EXPECT_TRUE(s2n_allowed_to_cache_connection(conn));
 
-        EXPECT_SUCCESS(s2n_connection_free(conn));
-        EXPECT_SUCCESS(s2n_config_free(config));
+        /* Not allowed to cache connection if session cache is turned off */
+        EXPECT_SUCCESS(s2n_config_set_session_cache_onoff(config, false));
+        EXPECT_FALSE(s2n_allowed_to_cache_connection(conn));
     };
 
     /* Test s2n_connection_set_session */
