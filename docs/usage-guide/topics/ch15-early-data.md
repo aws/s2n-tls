@@ -61,11 +61,15 @@ Once a server has read all early data, you should call `s2n_negotiate()` to comp
 For example:
 ```
 uint8_t early_data[MAX_EARLY_DATA] = { 0 };
-ssize_t total_data_recv = 0, data_recv = 0;
-while (s2n_recv_early_data(conn, early_data + total_data_recv, MAX_EARLY_DATA - total_data_recv,
-        &data_recv, &blocked) != S2N_SUCCESS) {
+ssize_t total_data_recv = 0;
+while (true) {
+    ssize_t data_recv = 0;
+    int r = s2n_recv_early_data(conn, early_data + total_data_recv, MAX_EARLY_DATA - total_data_recv,
+            &data_recv, &blocked);
     total_data_recv += data_recv;
-    if (s2n_error_get_type(s2n_errno) != S2N_ERR_T_BLOCKED) {
+    if (r == S2N_SUCCESS) {
+        break;
+    } else if (s2n_error_get_type(s2n_errno) != S2N_ERR_T_BLOCKED) {
         exit(1);
     }
 }
