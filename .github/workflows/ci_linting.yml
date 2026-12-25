@@ -150,6 +150,39 @@ jobs:
         if: steps.linter.outputs.checks-failed > 0
         run: exit 1
 
+  clang-18-strict-warnings:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup
+        run: source ./codebuild/bin/s2n_setup_env.sh
+
+      - name: Install Clang 18
+        run: |
+          sudo add-apt-repository -y universe
+          sudo apt-get update
+          sudo apt-get install -y clang-18
+
+      - name: Install dependencies
+        run: source ./codebuild/bin/install_default_dependencies.sh
+
+      - name: Build with Clang 18 strict warnings
+        run: |
+          export CC=clang-18
+          # -Wdocumentation is clean across the whole library.
+          cmake . -Bbuild -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_C_FLAGS="-Werror -Wdocumentation"
+          cmake --build build
+
+          # -Wshorten-64-to-32 is enforced on the sources that have been fixed so far
+          # (https://github.com/aws/s2n-tls/issues/5696). Add files here as they are cleaned up.
+          cmake . -Bbuild-shorten -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_C_FLAGS="-Werror -Wdocumentation -Wshorten-64-to-32"
+          for obj in crypto/s2n_certificate.o utils/s2n_init.o; do
+            make -C build-shorten "$obj"
+          done
+
   nixflake:
     # The nix develop changes contain broken nixpkg dependenecies; the allow/impure flags workaround this.
     runs-on: ubuntu-latest

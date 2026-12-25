@@ -9,3 +9,8 @@ INPUT                  = api/ \
                          README.md
 USE_MDFILE_AS_MAINPAGE = README.md
 GENERATE_LATEX         = NO
+# Strip GCC/Clang attributes (e.g. __attribute__((deprecated))) so doxygen
+# does not mistake them for the function name when matching @param commands.
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = "__attribute__(x)="
