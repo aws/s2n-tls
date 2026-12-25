@@ -32,6 +32,7 @@ struct s2n_kem_preferences {
 
 extern const struct s2n_kem_group *pq_kem_groups_ietf_2024_10[];
 
+extern const struct s2n_kem_preferences kem_preferences_pq_tls_1_3_ietf_2026_12;
 extern const struct s2n_kem_preferences kem_preferences_pq_tls_1_3_ietf_2025_07;
 extern const struct s2n_kem_preferences kem_preferences_pq_tls_1_3_ietf_2024_10;
 extern const struct s2n_kem_preferences kem_preferences_pq_tls_1_3_cnsa2_2026_02;
