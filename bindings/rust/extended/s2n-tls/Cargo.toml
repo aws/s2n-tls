@@ -20,7 +20,10 @@ unstable-custom_x509_extensions = ["s2n-tls-sys/unstable-custom_x509_extensions"
 unstable-events = ["s2n-tls-sys/unstable-events"]
 quic = ["s2n-tls-sys/quic"]
 fips = ["s2n-tls-sys/fips"]
-pq = ["s2n-tls-sys/pq"]
+# Deprecated: this feature has no effect and is only kept so that existing
+# `features = ["pq"]` declarations continue to build. Post-quantum policies and the
+# `DEFAULT_PQ` and `TESTING_PQ` constants are always available, so it can be removed.
+pq = []
 unstable-testing = []
 
 [dependencies]

@@ -8,7 +8,7 @@ use crate::{
 use openssl::ssl::SslContextBuilder;
 use s2n_tls::{
     enums::SignatureAlgorithm,
-    security::{Policy, DEFAULT_PQ},
+    security::{Policy, DEFAULT},
 };
 use tls_harness::{
     cohort::{s2n_tls::HostNameHandler, OpenSslConnection, S2NConnection},
@@ -112,8 +112,8 @@ fn s2n_mlkem_client() {
             let mut configs =
                 TlsConfigBuilderPair::<s2n_tls::config::Builder, SslContextBuilder>::default();
 
-            // Setup s2n-tls client with 20250721, which supports ML-DSA
-            configs.client.set_security_policy(&DEFAULT_PQ).unwrap();
+            // Setup s2n-tls client with the default policy
+            configs.client.set_security_policy(&DEFAULT).unwrap();
             configs.client.set_max_blinding_delay(0).unwrap();
             configs.client.trust_pem(&certs.ca()).unwrap();
 
@@ -159,7 +159,7 @@ fn s2n_mlkem_server() {
                 .unwrap();
 
             // Setup s2n-tls server
-            configs.server.set_security_policy(&DEFAULT_PQ).unwrap();
+            configs.server.set_security_policy(&DEFAULT).unwrap();
             configs.server.set_max_blinding_delay(0).unwrap();
             configs
                 .server
