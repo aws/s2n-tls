@@ -17,6 +17,7 @@
 #include "testlib/s2n_testlib.h"
 #include "tls/extensions/s2n_extension_list.h"
 #include "tls/extensions/s2n_extension_type.h"
+#include "tls/s2n_alerts.h"
 
 #define S2N_UNKNOWN_EXTENSION_IANA 65280 /* Grease value: https://tools.ietf.org/html/rfc8701 */
 
@@ -309,8 +310,8 @@ int main()
         EXPECT_TRUE(s2n_stuffer_data_available(&stuffer) > extension_list_size.length);
         EXPECT_SUCCESS(s2n_stuffer_write_vector_size(&extension_list_size));
 
-        EXPECT_FAILURE_WITH_ERRNO(s2n_extension_list_parse(&stuffer, &parsed_extension_list),
-                S2N_ERR_DUPLICATE_EXTENSION);
+        EXPECT_FAILURE_WITH_ALERT(s2n_extension_list_parse(&stuffer, &parsed_extension_list),
+                S2N_ERR_DUPLICATE_EXTENSION, S2N_TLS_ALERT_ILLEGAL_PARAMETER);
         EXPECT_RAW_EQUAL(parsed_extension_list, stuffer);
 
         EXPECT_SUCCESS(s2n_stuffer_free(&stuffer));
@@ -332,8 +333,8 @@ int main()
         EXPECT_TRUE(s2n_stuffer_data_available(&stuffer) > extension_list_size.length);
         EXPECT_SUCCESS(s2n_stuffer_write_vector_size(&extension_list_size));
 
-        EXPECT_FAILURE_WITH_ERRNO(s2n_extension_list_parse(&stuffer, &parsed_extension_list),
-                S2N_ERR_DUPLICATE_EXTENSION);
+        EXPECT_FAILURE_WITH_ALERT(s2n_extension_list_parse(&stuffer, &parsed_extension_list),
+                S2N_ERR_DUPLICATE_EXTENSION, S2N_TLS_ALERT_ILLEGAL_PARAMETER);
         EXPECT_RAW_EQUAL(parsed_extension_list, stuffer);
 
         EXPECT_SUCCESS(s2n_stuffer_free(&stuffer));

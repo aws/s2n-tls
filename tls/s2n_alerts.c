@@ -61,6 +61,7 @@ static S2N_RESULT s2n_translate_protocol_error_to_alert(int error_code, uint8_t 
          *# terminate the connection".
          */
         S2N_ALERT_CASE(S2N_ERR_NO_RENEGOTIATION, S2N_TLS_ALERT_HANDSHAKE_FAILURE);
+        S2N_ALERT_CASE(S2N_ERR_NON_EMPTY_RENEGOTIATION_INFO, S2N_TLS_ALERT_HANDSHAKE_FAILURE);
 
         S2N_ALERT_CASE(S2N_ERR_KTLS_KEYUPDATE, S2N_TLS_ALERT_UNEXPECTED_MESSAGE);
 
@@ -134,6 +135,50 @@ static S2N_RESULT s2n_translate_protocol_error_to_alert(int error_code, uint8_t 
         S2N_ALERT_CASE(S2N_ERR_CERT_INVALID, S2N_TLS_ALERT_BAD_CERTIFICATE);
         S2N_ALERT_CASE(S2N_ERR_DECODE_CERTIFICATE, S2N_TLS_ALERT_BAD_CERTIFICATE);
 
+        /*
+         *= https://www.rfc-editor.org/rfc/rfc7507#section-3
+         *# If TLS_FALLBACK_SCSV appears in ClientHello.cipher_suites and the
+         *# highest protocol version supported by the server is higher than
+         *# the version indicated in ClientHello.client_version, the server
+         *# MUST respond with a fatal inappropriate_fallback alert
+         */
+        S2N_ALERT_CASE(S2N_ERR_FALLBACK_DETECTED, S2N_TLS_ALERT_INAPPROPRIATE_FALLBACK);
+
+        /*
+         *= https://www.rfc-editor.org/rfc/rfc8446#section-4.1.3
+         *# If a match is found, the client MUST abort the handshake with
+         *# an "illegal_parameter" alert.
+         */
+        S2N_ALERT_CASE(S2N_ERR_PROTOCOL_DOWNGRADE_DETECTED, S2N_TLS_ALERT_ILLEGAL_PARAMETER);
+
+        /*
+         *= https://www.rfc-editor.org/rfc/rfc6066#section-4
+         *# Similarly, if a client
+         *# receives a maximum fragment length negotiation response that differs
+         *# from the length it requested, it MUST also abort the handshake with
+         *# an "illegal_parameter" alert.
+         */
+        S2N_ALERT_CASE(S2N_ERR_MAX_FRAG_LEN_MISMATCH, S2N_TLS_ALERT_ILLEGAL_PARAMETER);
+
+        /* No alert is specified for duplicate extensions, so use the general
+         * alert for messages that can be parsed but are otherwise incorrect.
+         *= https://www.rfc-editor.org/rfc/rfc8446#section-6.2
+         *# illegal_parameter:  A field in the handshake was incorrect or
+         *#    inconsistent with other fields.  This alert is used for errors
+         *#    which conform to the formal protocol syntax but are otherwise
+         *#    incorrect.
+         */
+        S2N_ALERT_CASE(S2N_ERR_DUPLICATE_EXTENSION, S2N_TLS_ALERT_ILLEGAL_PARAMETER);
+
+        /*
+         *= https://www.rfc-editor.org/rfc/rfc8446#section-6.2
+         *# record_overflow:  A TLSCiphertext record was received that had a
+         *#    length more than 2^14 + 256 bytes, or a record decrypted to a
+         *#    TLSPlaintext record with more than 2^14 bytes (or some other
+         *#    negotiated limit).
+         */
+        S2N_ALERT_CASE(S2N_ERR_MAX_INNER_PLAINTEXT_SIZE, S2N_TLS_ALERT_RECORD_OVERFLOW);
+
         /* TODO: Add mappings for other protocol errors.
          */
         S2N_NO_ALERT(S2N_ERR_ENCRYPT);
@@ -148,7 +193,6 @@ static S2N_RESULT s2n_translate_protocol_error_to_alert(int error_code, uint8_t 
         S2N_NO_ALERT(S2N_ERR_DH_GENERATING_PARAMETERS);
         S2N_NO_ALERT(S2N_ERR_CIPHER_NOT_SUPPORTED);
         S2N_NO_ALERT(S2N_ERR_NO_APPLICATION_PROTOCOL);
-        S2N_NO_ALERT(S2N_ERR_FALLBACK_DETECTED);
         S2N_NO_ALERT(S2N_ERR_HASH_DIGEST_FAILED);
         S2N_NO_ALERT(S2N_ERR_HASH_INIT_FAILED);
         S2N_NO_ALERT(S2N_ERR_HASH_UPDATE_FAILED);
@@ -174,7 +218,6 @@ static S2N_RESULT s2n_translate_protocol_error_to_alert(int error_code, uint8_t 
         S2N_NO_ALERT(S2N_ERR_KEM_UNSUPPORTED_PARAMS);
         S2N_NO_ALERT(S2N_ERR_SHUTDOWN_RECORD_TYPE);
         S2N_NO_ALERT(S2N_ERR_SHUTDOWN_CLOSED);
-        S2N_NO_ALERT(S2N_ERR_NON_EMPTY_RENEGOTIATION_INFO);
         S2N_NO_ALERT(S2N_ERR_RECORD_LIMIT);
         S2N_NO_ALERT(S2N_ERR_CERT_INTENT_INVALID);
         S2N_NO_ALERT(S2N_ERR_CRL_LOOKUP_FAILED);
@@ -186,18 +229,14 @@ static S2N_RESULT s2n_translate_protocol_error_to_alert(int error_code, uint8_t 
         S2N_NO_ALERT(S2N_ERR_CRL_NOT_YET_VALID);
         S2N_NO_ALERT(S2N_ERR_CRL_EXPIRED);
         S2N_NO_ALERT(S2N_ERR_INVALID_MAX_FRAG_LEN);
-        S2N_NO_ALERT(S2N_ERR_MAX_FRAG_LEN_MISMATCH);
         S2N_NO_ALERT(S2N_ERR_PROTOCOL_VERSION_UNSUPPORTED);
         S2N_NO_ALERT(S2N_ERR_BAD_KEY_SHARE);
         S2N_NO_ALERT(S2N_ERR_CANCELLED);
-        S2N_NO_ALERT(S2N_ERR_PROTOCOL_DOWNGRADE_DETECTED);
-        S2N_NO_ALERT(S2N_ERR_MAX_INNER_PLAINTEXT_SIZE);
         S2N_NO_ALERT(S2N_ERR_RECORD_STUFFER_SIZE);
         S2N_NO_ALERT(S2N_ERR_FRAGMENT_LENGTH_TOO_LARGE);
         S2N_NO_ALERT(S2N_ERR_FRAGMENT_LENGTH_TOO_SMALL);
         S2N_NO_ALERT(S2N_ERR_RECORD_STUFFER_NEEDS_DRAINING);
         S2N_NO_ALERT(S2N_ERR_UNSUPPORTED_EXTENSION);
-        S2N_NO_ALERT(S2N_ERR_DUPLICATE_EXTENSION);
         S2N_NO_ALERT(S2N_ERR_MAX_EARLY_DATA_SIZE);
         S2N_NO_ALERT(S2N_ERR_EARLY_DATA_TRIAL_DECRYPT);
 

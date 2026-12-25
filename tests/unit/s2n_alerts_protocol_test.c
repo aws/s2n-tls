@@ -265,8 +265,8 @@ int main(int argc, char **argv)
                     EXPECT_FAILURE_WITH_ERRNO(s2n_negotiate(server, &blocked), S2N_ERR_IO_BLOCKED);
                     client->client_protocol_version = S2N_TLS13;
 
-                    EXPECT_FAILURE_WITH_ERRNO(s2n_negotiate_test_server_and_client(server, client),
-                            S2N_ERR_PROTOCOL_DOWNGRADE_DETECTED);
+                    EXPECT_FAILURE_WITH_ALERT(s2n_negotiate_test_server_and_client(server, client),
+                            S2N_ERR_PROTOCOL_DOWNGRADE_DETECTED, S2N_TLS_ALERT_ILLEGAL_PARAMETER);
 
                     failed_conn = client;
                     closed_conn = server;
