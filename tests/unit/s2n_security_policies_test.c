@@ -33,12 +33,15 @@
 static S2N_RESULT s2n_test_security_policies_compatible_for_policy(const struct s2n_security_policy *policy,
         const struct s2n_security_policy *other_policy, struct s2n_cert_chain_and_key *cert_chain)
 {
-    DEFER_CLEANUP(struct s2n_config *server_config = s2n_config_new(),
+    /* The server supplies its own chain and the test client skips certificate
+     * validation, so neither peer needs the system trust store.
+     */
+    DEFER_CLEANUP(struct s2n_config *server_config = s2n_config_new_minimal(),
             s2n_config_ptr_free);
     RESULT_GUARD_POSIX(s2n_config_add_cert_chain_and_key_to_store(server_config, cert_chain));
     RESULT_GUARD_POSIX(s2n_config_set_max_blinding_delay(server_config, 0));
 
-    DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new(),
+    DEFER_CLEANUP(struct s2n_config *client_config = s2n_config_new_minimal(),
             s2n_config_ptr_free);
     RESULT_GUARD_POSIX(s2n_config_set_unsafe_for_testing(client_config));
     RESULT_GUARD_POSIX(s2n_config_set_max_blinding_delay(client_config, 0));
