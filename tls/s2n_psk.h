@@ -89,4 +89,6 @@ int s2n_psk_verify_binder(struct s2n_connection *conn, struct s2n_psk *psk,
         const struct s2n_blob *partial_client_hello, struct s2n_blob *binder_to_verify);
 
 S2N_RESULT s2n_connection_set_psk_type(struct s2n_connection *conn, s2n_psk_type type);
+S2N_RESULT s2n_psk_get_keying_material_expiration(struct s2n_connection *conn, bool *expires,
+        uint64_t *expiration);
 S2N_RESULT s2n_psk_validate_keying_material(struct s2n_connection *conn);
