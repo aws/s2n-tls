@@ -25,7 +25,7 @@
  * hold equal contents.
  *
  * The execution time of this function is independent of the values
- * stored in the arrays.
+ * stored in the arrays. This holds at the C source level only.
  *
  * Timing may depend on the length of the arrays, and on the location
  * of the arrays in memory (e.g. if a buffer has been paged out, this
