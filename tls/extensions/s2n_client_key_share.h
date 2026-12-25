@@ -20,5 +20,22 @@
 
 extern const s2n_extension_type s2n_client_key_share_extension;
 
+/* The framing of the client's KeyShareEntry list, shared by the handshake and
+ * s2n_client_hello_get_key_share_groups() so both treat the same list framing as malformed.
+ *
+ * s2n_client_key_share_validate_list_size() reads the list length and requires it to
+ * equal the bytes remaining in `extension`. Then, while bytes remain,
+ * s2n_client_key_share_parse_entry() reads one entry and points `key_share` at its
+ * key_exchange bytes inside `extension`; it does not check the share against its group.
+ *
+ * s2n_client_key_share_parse_count() does both for the whole list and counts the
+ * entries. On success it leaves `extension` at the first entry, so the caller can read
+ * `count` entries with s2n_client_key_share_parse_entry(), each of which then succeeds.
+ */
+S2N_RESULT s2n_client_key_share_validate_list_size(struct s2n_stuffer *extension);
+S2N_RESULT s2n_client_key_share_parse_entry(struct s2n_stuffer *extension, uint16_t *named_group,
+        struct s2n_blob *key_share);
+S2N_RESULT s2n_client_key_share_parse_count(struct s2n_stuffer *extension, uint16_t *count);
+
 /* Old-style extension functions -- remove after extensions refactor is complete */
 int s2n_extensions_client_key_share_recv(struct s2n_connection *conn, struct s2n_stuffer *extension);
