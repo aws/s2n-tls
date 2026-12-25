@@ -106,6 +106,7 @@ typedef enum {
 } s2n_tls_alert_code;
 
 int s2n_process_alert_fragment(struct s2n_connection *conn);
+S2N_RESULT s2n_queue_reader_alert(struct s2n_connection *conn, s2n_tls_alert_code code);
 int s2n_queue_reader_unsupported_protocol_version_alert(struct s2n_connection *conn);
 int s2n_queue_reader_handshake_failure_alert(struct s2n_connection *conn);
 S2N_RESULT s2n_queue_reader_no_renegotiation_alert(struct s2n_connection *conn);
