@@ -81,6 +81,10 @@ The following are generally not considered vulnerabilities in this project's con
 
 If you are unsure whether an issue is security-relevant, please err on the side of caution and report it through the [Reporting Security Issues](#reporting-security-issues) process.
 
+### Constant-Time Operations
+
+s2n-tls makes a best effort to keep operations on secret data, such as CBC padding checks and comparisons of secret values, constant-time. This effort targets the C source level. s2n-tls doesn't promise that the compilation resulting assembly on all platforms will indeed be constant time.
+
 ## Prenotification Policy
 
 If you package or distribute s2n-tls, or use s2n-tls as part of a large multi-user service, you may be eligible for pre-notification of future s2n-tls releases. Please contact s2n-pre-notification@amazon.com.
