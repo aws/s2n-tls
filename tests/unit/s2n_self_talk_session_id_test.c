@@ -522,5 +522,125 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_io_pair_close(&io_pair));
     };
 
+    /* Session caching enabled before setting cache callbacks */
+    {
+        struct session_cache_entry local_cache[256] = { 0 };
+
+        DEFER_CLEANUP(struct s2n_config *deferred_cb_config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(deferred_cb_config);
+        EXPECT_SUCCESS(s2n_config_set_cipher_preferences(deferred_cb_config, "20240501"));
+        EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(deferred_cb_config, chain_and_key));
+        EXPECT_SUCCESS(s2n_config_disable_x509_verification(deferred_cb_config));
+
+        /* Enable session caching before setting any cache callbacks or ticket keys */
+        EXPECT_SUCCESS(s2n_config_set_session_cache_onoff(deferred_cb_config, 1));
+        EXPECT_TRUE(deferred_cb_config->use_session_cache);
+
+        uint64_t key_intro_time = 0;
+        EXPECT_SUCCESS(deferred_cb_config->wall_clock(deferred_cb_config->sys_clock_ctx, &key_intro_time));
+        EXPECT_SUCCESS(s2n_config_add_ticket_crypto_key(deferred_cb_config, ticket_key_name,
+                strlen((char *) ticket_key_name), ticket_key, sizeof(ticket_key), key_intro_time / ONE_SEC_IN_NANOS));
+
+        /* Handshake succeeds without caching or crashing when callbacks are not yet set */
+        {
+            DEFER_CLEANUP(struct s2n_test_io_pair io_pair = { 0 }, s2n_io_pair_close);
+            EXPECT_SUCCESS(s2n_io_pair_init_non_blocking(&io_pair));
+
+            DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server_conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(server_conn, deferred_cb_config));
+
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(client_conn, deferred_cb_config));
+
+            EXPECT_SUCCESS(s2n_connections_set_io_pair(client_conn, server_conn, &io_pair));
+            EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server_conn, client_conn));
+            EXPECT_TRUE(IS_FULL_HANDSHAKE(server_conn));
+            EXPECT_TRUE(IS_FULL_HANDSHAKE(client_conn));
+            EXPECT_SUCCESS(s2n_shutdown_test_server_and_client(server_conn, client_conn));
+        };
+
+        /* Register cache callbacks after s2n_config_set_session_cache_onoff() */
+        EXPECT_SUCCESS(s2n_config_set_cache_store_callback(deferred_cb_config, cache_store_callback, local_cache));
+        EXPECT_SUCCESS(s2n_config_set_cache_retrieve_callback(deferred_cb_config, cache_retrieve_callback, local_cache));
+        EXPECT_SUCCESS(s2n_config_set_cache_delete_callback(deferred_cb_config, cache_delete_callback, local_cache));
+
+        uint8_t saved_session[256] = { 0 };
+        size_t saved_session_len = 0;
+        uint8_t saved_session_id[MAX_KEY_LEN] = { 0 };
+
+        /* Initial handshake caches session */
+        {
+            DEFER_CLEANUP(struct s2n_test_io_pair io_pair = { 0 }, s2n_io_pair_close);
+            EXPECT_SUCCESS(s2n_io_pair_init_non_blocking(&io_pair));
+
+            DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server_conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(server_conn, deferred_cb_config));
+
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(client_conn, deferred_cb_config));
+
+            EXPECT_SUCCESS(s2n_connections_set_io_pair(client_conn, server_conn, &io_pair));
+            EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server_conn, client_conn));
+            EXPECT_TRUE(IS_FULL_HANDSHAKE(server_conn));
+            EXPECT_TRUE(IS_FULL_HANDSHAKE(client_conn));
+            EXPECT_EQUAL(server_conn->actual_protocol_version, S2N_TLS12);
+            EXPECT_EQUAL(client_conn->actual_protocol_version, S2N_TLS12);
+
+            EXPECT_EQUAL(s2n_connection_get_session_id_length(server_conn), MAX_KEY_LEN);
+            EXPECT_EQUAL(s2n_connection_get_session_id(server_conn, saved_session_id, MAX_KEY_LEN), MAX_KEY_LEN);
+
+            saved_session_len = s2n_connection_get_session_length(client_conn);
+            EXPECT_TRUE(saved_session_len > 0);
+            EXPECT_TRUE(saved_session_len <= sizeof(saved_session));
+            EXPECT_EQUAL((size_t) s2n_connection_get_session(client_conn, saved_session, saved_session_len),
+                    saved_session_len);
+
+            EXPECT_EQUAL(s2n_send(client_conn, TEST_MSG, sizeof(TEST_MSG), &blocked), sizeof(TEST_MSG));
+            char buffer[256] = { 0 };
+            EXPECT_EQUAL(s2n_recv(server_conn, buffer, sizeof(buffer), &blocked), sizeof(TEST_MSG));
+            EXPECT_EQUAL(memcmp(buffer, TEST_MSG, sizeof(TEST_MSG)), 0);
+
+            EXPECT_SUCCESS(s2n_shutdown_test_server_and_client(server_conn, client_conn));
+        };
+
+        /* Subsequent handshake resumes from the session cache */
+        {
+            DEFER_CLEANUP(struct s2n_test_io_pair io_pair = { 0 }, s2n_io_pair_close);
+            EXPECT_SUCCESS(s2n_io_pair_init_non_blocking(&io_pair));
+
+            DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server_conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(server_conn, deferred_cb_config));
+
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(client_conn, deferred_cb_config));
+            EXPECT_OK(s2n_connection_set_tls12_security_policy(client_conn));
+
+            EXPECT_SUCCESS(s2n_connection_set_session(client_conn, saved_session, saved_session_len));
+            EXPECT_SUCCESS(s2n_connections_set_io_pair(client_conn, server_conn, &io_pair));
+            EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server_conn, client_conn));
+
+            EXPECT_TRUE(IS_RESUMPTION_HANDSHAKE(server_conn));
+            EXPECT_TRUE(IS_RESUMPTION_HANDSHAKE(client_conn));
+
+            uint8_t resumed_session_id[MAX_KEY_LEN] = { 0 };
+            EXPECT_EQUAL(s2n_connection_get_session_id_length(server_conn), MAX_KEY_LEN);
+            EXPECT_EQUAL(s2n_connection_get_session_id(server_conn, resumed_session_id, MAX_KEY_LEN), MAX_KEY_LEN);
+            EXPECT_EQUAL(0, memcmp(resumed_session_id, saved_session_id, MAX_KEY_LEN));
+
+            EXPECT_EQUAL(s2n_send(client_conn, TEST_MSG, sizeof(TEST_MSG), &blocked), sizeof(TEST_MSG));
+            char buffer[256] = { 0 };
+            EXPECT_EQUAL(s2n_recv(server_conn, buffer, sizeof(buffer), &blocked), sizeof(TEST_MSG));
+            EXPECT_EQUAL(memcmp(buffer, TEST_MSG, sizeof(TEST_MSG)), 0);
+
+            EXPECT_SUCCESS(s2n_shutdown_test_server_and_client(server_conn, client_conn));
+        };
+    };
+
     END_TEST();
 }

@@ -1311,8 +1311,10 @@ S2N_API extern int s2n_config_set_session_tickets_onoff(struct s2n_config *confi
 /**
  * Enable or disable session caching.
  * 
- * @note Session caching will not be turned on unless all three session cache callbacks are set
- * prior to calling this function.
+ * @note All three session cache callbacks (`s2n_config_set_cache_store_callback()`,
+ * `s2n_config_set_cache_retrieve_callback()`, and `s2n_config_set_cache_delete_callback()`)
+ * must be set for session caching to be used, though they may be set either before or after
+ * calling this function.
  *
  * A server only resumes a session if the client sends the same server name, compared as exact
  * bytes, and the connection has the same client authentication type.
