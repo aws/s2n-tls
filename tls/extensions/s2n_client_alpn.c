@@ -18,6 +18,7 @@
 #include <stdint.h>
 
 #include "tls/extensions/s2n_extension_type.h"
+#include "tls/s2n_alerts.h"
 #include "tls/s2n_protocol_preferences.h"
 #include "tls/s2n_tls.h"
 #include "tls/s2n_tls_parameters.h"
@@ -82,6 +83,21 @@ static int s2n_client_alpn_recv(struct s2n_connection *conn, struct s2n_stuffer 
     POSIX_GUARD(s2n_stuffer_skip_write(&server_protocols, supported_protocols->size));
 
     POSIX_GUARD_RESULT(s2n_select_server_preference_protocol(conn, &server_protocols, &client_protocols));
+
+    /*
+     *= https://www.rfc-editor.org/rfc/rfc7301#section-3.2
+     *# In the event that the server supports no
+     *# protocols that the client advertises, then the server SHALL respond
+     *# with a fatal "no_application_protocol" alert.
+     *
+     * For backwards compatibility, s2n-tls only enforces this when the
+     * application opts in with s2n_config_set_strict_alpn(). Otherwise the
+     * handshake continues without an application protocol.
+     */
+    if (conn->config->strict_alpn && s2n_get_application_protocol(conn) == NULL) {
+        POSIX_GUARD_RESULT(s2n_queue_reader_no_application_protocol_alert(conn));
+        POSIX_BAIL(S2N_ERR_NO_APPLICATION_PROTOCOL);
+    }
 
     return S2N_SUCCESS;
 }
