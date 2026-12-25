@@ -104,9 +104,12 @@ fn no_groups_in_common() {
 
         let error = pair.handshake().unwrap_err();
         let s2n_error: Box<s2n_tls::error::Error> = error.downcast().unwrap();
-        assert_eq!(s2n_error.kind(), ErrorType::InternalError);
-        assert_eq!(s2n_error.name(), "S2N_ERR_INVALID_SUPPORTED_GROUP_STATE");
-        assert_eq!(s2n_error.message(), "SupportedGroup preference decision entered invalid state and selected both KEM and EC Curve");
+        assert_eq!(s2n_error.kind(), ErrorType::ProtocolError);
+        assert_eq!(s2n_error.name(), "S2N_ERR_NO_MUTUALLY_SUPPORTED_GROUP");
+        assert_eq!(
+            s2n_error.message(),
+            "Client and server have no mutually supported key exchange group"
+        );
     })
 }
 
