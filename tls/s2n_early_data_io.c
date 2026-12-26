@@ -44,7 +44,7 @@ int s2n_end_of_early_data_recv(struct s2n_connection *conn)
  *# the 1-RTT handshake keys or by looking for a cleartext ClientHello in
  *# the case of a HelloRetryRequest) to find the first non-0-RTT message.
  */
-bool s2n_early_data_is_trial_decryption_allowed(struct s2n_connection *conn, uint8_t record_type)
+bool s2n_early_data_is_trial_decryption_allowed(struct s2n_connection *conn, s2n_record_type record_type)
 {
     return conn && (conn->early_data_state == S2N_EARLY_DATA_REJECTED)
             && record_type == TLS_APPLICATION_DATA

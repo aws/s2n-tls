@@ -41,9 +41,9 @@ S2N_RESULT s2n_ktls_get_file_descriptor(struct s2n_connection *conn, s2n_ktls_mo
 int s2n_ktls_send_cb(void *io_context, const uint8_t *buf, uint32_t len);
 ssize_t s2n_ktls_sendv_with_offset(struct s2n_connection *conn, const struct iovec *bufs,
         ssize_t count, ssize_t offs, s2n_blocked_status *blocked);
-int s2n_ktls_record_writev(struct s2n_connection *conn, uint8_t content_type,
+int s2n_ktls_record_writev(struct s2n_connection *conn, s2n_record_type content_type,
         const struct iovec *in, int in_count, size_t offs, size_t to_write);
-int s2n_ktls_read_full_record(struct s2n_connection *conn, uint8_t *record_type);
+int s2n_ktls_read_full_record(struct s2n_connection *conn, s2n_record_type *record_type);
 S2N_RESULT s2n_ktls_key_update_send(struct s2n_connection *conn, size_t bytes_requested);
 S2N_RESULT s2n_ktls_key_update_process(struct s2n_connection *conn);
 S2N_RESULT s2n_ktls_set_estimated_sequence_number(struct s2n_connection *conn, size_t bytes_written);
@@ -57,9 +57,9 @@ int s2n_connection_ktls_enable_recv(struct s2n_connection *conn);
     #include <sys/socket.h>
 
 /* These use POSIX socket types not available on Windows */
-S2N_RESULT s2n_ktls_sendmsg(void *io_context, uint8_t record_type, const struct iovec *msg_iov,
+S2N_RESULT s2n_ktls_sendmsg(void *io_context, s2n_record_type record_type, const struct iovec *msg_iov,
         size_t msg_iovlen, s2n_blocked_status *blocked, size_t *bytes_written);
-S2N_RESULT s2n_ktls_recvmsg(void *io_context, uint8_t *record_type, uint8_t *buf,
+S2N_RESULT s2n_ktls_recvmsg(void *io_context, s2n_record_type *record_type, uint8_t *buf,
         size_t buf_len, s2n_blocked_status *blocked, size_t *bytes_read);
 
 /* Testing */

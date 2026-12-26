@@ -158,12 +158,15 @@
 #define TLS_SIGNATURE_SCHEME_LEN          2
 #define TLS_SIGNATURE_SCHEME_LIST_MAX_LEN 128
 
-/* The TLS record types we support */
-#define SSLv2_CLIENT_HELLO     1
-#define TLS_CHANGE_CIPHER_SPEC 20
-#define TLS_ALERT              21
-#define TLS_HANDSHAKE          22
-#define TLS_APPLICATION_DATA   23
+/* The TLS record types we support https://www.iana.org/assignments/tls-parameters#tls-parameters-5 */
+typedef enum {
+    INVALID = 0,
+    SSLv2_CLIENT_HELLO = 1,
+    TLS_CHANGE_CIPHER_SPEC = 20,
+    TLS_ALERT = 21,
+    TLS_HANDSHAKE = 22,
+    TLS_APPLICATION_DATA = 23,
+} s2n_record_type;
 
 /* Elliptic curve formats from http://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-9
  * Only uncompressed is supported.

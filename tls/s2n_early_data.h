@@ -17,6 +17,7 @@
 
 #include "api/s2n.h"
 #include "tls/s2n_crypto_constants.h"
+#include "tls/s2n_tls_parameters.h"
 #include "utils/s2n_blob.h"
 #include "utils/s2n_result.h"
 
@@ -56,7 +57,7 @@ S2N_RESULT s2n_early_data_get_server_max_size(struct s2n_connection *conn, uint3
 S2N_RESULT s2n_early_data_record_bytes(struct s2n_connection *conn, ssize_t data_len);
 S2N_RESULT s2n_early_data_validate_send(struct s2n_connection *conn, uint32_t bytes_to_send);
 S2N_RESULT s2n_early_data_validate_recv(struct s2n_connection *conn);
-bool s2n_early_data_is_trial_decryption_allowed(struct s2n_connection *conn, uint8_t record_type);
+bool s2n_early_data_is_trial_decryption_allowed(struct s2n_connection *conn, s2n_record_type record_type);
 
 int s2n_connection_set_early_data_expected(struct s2n_connection *conn);
 int s2n_connection_set_end_of_early_data(struct s2n_connection *conn);
