@@ -103,6 +103,39 @@ int main(int argc, char **argv)
         EXPECT_EQUAL(alert, S2N_TLS_ALERT_INTERNAL_ERROR);
     }
 
+    /* Test that only protocol errors have alert mappings.
+     *
+     * s2n_error_get_alert only checks the mapping for protocol errors,
+     * so a mapping for any other type of error would never be used.
+     */
+    {
+        const struct {
+            int start;
+            int end;
+        } non_protocol_errors[] = {
+            { S2N_ERR_T_OK_START, S2N_ERR_T_OK_END },
+            { S2N_ERR_T_IO_START, S2N_ERR_T_IO_END },
+            { S2N_ERR_T_CLOSED_START, S2N_ERR_T_CLOSED_END },
+            { S2N_ERR_T_BLOCKED_START, S2N_ERR_T_BLOCKED_END },
+            { S2N_ERR_T_ALERT_START, S2N_ERR_T_ALERT_END },
+            { S2N_ERR_T_INTERNAL_START, S2N_ERR_T_INTERNAL_END },
+            { S2N_ERR_T_USAGE_START, S2N_ERR_T_USAGE_END },
+        };
+
+        for (size_t i = 0; i < s2n_array_len(non_protocol_errors); i++) {
+            for (int error = non_protocol_errors[i].start; error < non_protocol_errors[i].end; error++) {
+                /* Errors without a mapping hit the default case */
+                uint8_t alert = 0;
+                s2n_result result = s2n_translate_protocol_error_to_alert(error, &alert);
+                if (s2n_result_is_ok(result) || s2n_errno != S2N_ERR_UNIMPLEMENTED) {
+                    fprintf(stdout, "\n\nAlert mapping for non-protocol error %s\n\n", s2n_strerror_name(error));
+                    FAIL_MSG("Only protocol errors should have alert mappings.");
+                }
+                RESET_ERRNO();
+            }
+        }
+    }
+
     /* Test S2N_TLS_ALERT_CLOSE_NOTIFY and close_notify_received */
     {
         const uint8_t close_notify_alert[] = {

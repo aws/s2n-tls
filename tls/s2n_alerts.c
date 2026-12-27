@@ -35,7 +35,7 @@
     case (error):           \
         RESULT_BAIL(S2N_ERR_NO_ALERT)
 
-static S2N_RESULT s2n_translate_protocol_error_to_alert(int error_code, uint8_t *alert)
+S2N_RESULT s2n_translate_protocol_error_to_alert(int error_code, uint8_t *alert)
 {
     RESULT_ENSURE_REF(alert);
 
