@@ -96,9 +96,11 @@ static int s2n_stuffer_pem_read_contents(struct s2n_stuffer *pem, struct s2n_stu
     struct s2n_stuffer base64_stuffer = { 0 };
     POSIX_GUARD(s2n_stuffer_init(&base64_stuffer, &base64__blob));
 
+    const uint32_t asn1_size_before = s2n_stuffer_data_available(asn1);
+
     while (1) {
-        /* We need a byte... */
-        POSIX_ENSURE(s2n_stuffer_data_available(pem) >= 1, S2N_ERR_STUFFER_OUT_OF_DATA);
+        /* Running out of data before the end line means the PEM is truncated */
+        POSIX_ENSURE(s2n_stuffer_data_available(pem) >= 1, S2N_ERR_INVALID_PEM);
 
         /* Peek to see if the next char is a dash, meaning end of pem_contents */
         uint8_t c = pem->blob.data[pem->read_cursor];
@@ -126,6 +128,9 @@ static int s2n_stuffer_pem_read_contents(struct s2n_stuffer *pem, struct s2n_stu
     /* Flush any remaining bytes to asn1 */
     POSIX_GUARD(s2n_stuffer_read_base64(&base64_stuffer, asn1));
 
+    /* Reject PEM objects with no contents, like an empty certificate */
+    POSIX_ENSURE(s2n_stuffer_data_available(asn1) > asn1_size_before, S2N_ERR_INVALID_PEM);
+
     return S2N_SUCCESS;
 }
 
@@ -135,9 +140,12 @@ static int s2n_stuffer_data_from_pem(struct s2n_stuffer *pem, struct s2n_stuffer
     POSIX_PRECONDITION(s2n_stuffer_validate(asn1));
     POSIX_ENSURE_REF(keyword);
 
-    POSIX_GUARD(s2n_stuffer_pem_read_begin(pem, keyword));
+    /* A malformed begin or end line is a problem with the caller's input,
+     * not an internal error, so don't surface the underlying stuffer error.
+     */
+    POSIX_ENSURE(s2n_stuffer_pem_read_begin(pem, keyword) == S2N_SUCCESS, S2N_ERR_INVALID_PEM);
     POSIX_GUARD(s2n_stuffer_pem_read_contents(pem, asn1));
-    POSIX_GUARD(s2n_stuffer_pem_read_end(pem, keyword));
+    POSIX_ENSURE(s2n_stuffer_pem_read_end(pem, keyword) == S2N_SUCCESS, S2N_ERR_INVALID_PEM);
 
     POSIX_POSTCONDITION(s2n_stuffer_validate(pem));
     POSIX_POSTCONDITION(s2n_stuffer_validate(asn1));
