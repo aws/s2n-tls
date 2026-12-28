@@ -1,0 +1,98 @@
+name: Publish Rust Bindings
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Stop before publishing
+        type: boolean
+        default: false
+      skip_ci:
+        description: Publish without waiting for the Rust CI to succeed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-rust-bindings
+
+env:
+  ROOT_PATH: bindings/rust/extended
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    outputs:
+      crates: ${{ steps.crates.outputs.crates }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Generate s2n-tls-sys
+        run: ${{env.ROOT_PATH}}/generate.sh --skip-tests
+
+      - name: Find unpublished crates
+        id: crates
+        working-directory: ${{env.ROOT_PATH}}
+        run: |
+          crates=""
+          for crate in s2n-tls-sys s2n-tls s2n-tls-tokio; do
+            version=$(cargo metadata --no-deps --format-version 1 \
+              | jq -er --arg crate "$crate" '.packages[] | select(.name == $crate).version')
+            index=$(curl --fail --silent --show-error --retry 3 "https://index.crates.io/s2/n-/$crate")
+            if jq -e --arg version "$version" 'select(.vers == $version)' <<< "$index" > /dev/null; then
+              echo "$crate $version is already published"
+            else
+              echo "$crate $version will be published"
+              crates+=" $crate"
+            fi
+          done
+          echo "crates=$crates" >> "$GITHUB_OUTPUT"
+
+      - name: Dry run
+        if: steps.crates.outputs.crates != ''
+        working-directory: ${{env.ROOT_PATH}}
+        run: cargo publish --dry-run $(printf -- '-p %s ' ${{ steps.crates.outputs.crates }})
+
+  rust-ci:
+    if: ${{ !inputs.dry_run && !inputs.skip_ci }}
+    uses: ./.github/workflows/ci_rust.yml
+
+  publish:
+    needs: [dry-run, rust-ci]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && !inputs.dry_run
+      && needs.dry-run.result == 'success' && needs.dry-run.outputs.crates != ''
+      && (needs.rust-ci.result == 'success' || inputs.skip_ci)
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Generate s2n-tls-sys
+        run: ${{env.ROOT_PATH}}/generate.sh --skip-tests
+
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish
+        working-directory: ${{env.ROOT_PATH}}
+        run: |
+          for crate in ${{ needs.dry-run.outputs.crates }}; do
+            flags="--no-verify"
+            if [ "$crate" = "s2n-tls-sys" ]; then
+              flags+=" --allow-dirty"
+            fi
+            cargo publish -p "$crate" $flags
+          done
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

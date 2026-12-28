@@ -9,6 +9,7 @@ on:
   merge_group:
     types: [checks_requested]
     branches: [main]
+  workflow_call:
 
 env:
   RUST_NIGHTLY_TOOLCHAIN: nightly
