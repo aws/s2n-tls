@@ -44,6 +44,8 @@ int s2n_in_integ_test_set(bool is_integ);
 bool s2n_in_unit_test();
 bool s2n_in_test();
 
+/* The s2n_constant_time_* helpers are best effort constant-time computation at the C source level only. */
+
 /* Returns true if a and b are equal, in constant time */
 bool s2n_constant_time_equals(const uint8_t* a, const uint8_t* b, const uint32_t len);
 

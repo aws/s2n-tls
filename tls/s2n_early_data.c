@@ -56,7 +56,7 @@ int s2n_connection_set_end_of_early_data(struct s2n_connection *conn)
     return S2N_SUCCESS;
 }
 
-static S2N_RESULT s2n_early_data_validate(struct s2n_connection *conn)
+static S2N_RESULT s2n_early_data_validate(struct s2n_connection *conn, bool check_alpn)
 {
     RESULT_ENSURE_REF(conn);
     RESULT_ENSURE_REF(conn->secure);
@@ -91,9 +91,11 @@ static S2N_RESULT s2n_early_data_validate(struct s2n_connection *conn)
      *= https://www.rfc-editor.org/rfc/rfc8446#section-4.2.10
      *# -  The selected ALPN [RFC7301] protocol, if any
      **/
+    /* The ALPN is stored without a null terminator, so the stored size equals
+     * strlen. Require an exact length match and compare every byte. */
     const size_t app_protocol_size = strlen(conn->application_protocol);
-    if (app_protocol_size > 0 || config->application_protocol.size > 0) {
-        RESULT_ENSURE_EQ(config->application_protocol.size, app_protocol_size + 1 /* null-terminating char */);
+    if (check_alpn && (app_protocol_size > 0 || config->application_protocol.size > 0)) {
+        RESULT_ENSURE_EQ(config->application_protocol.size, app_protocol_size);
         RESULT_ENSURE(s2n_constant_time_equals(config->application_protocol.data, (uint8_t *) conn->application_protocol, app_protocol_size), S2N_ERR_SAFETY);
     }
 
@@ -102,7 +104,7 @@ static S2N_RESULT s2n_early_data_validate(struct s2n_connection *conn)
 
 bool s2n_early_data_is_valid_for_connection(struct s2n_connection *conn)
 {
-    return s2n_result_is_ok(s2n_early_data_validate(conn));
+    return s2n_result_is_ok(s2n_early_data_validate(conn, true));
 }
 
 S2N_RESULT s2n_early_data_accept_or_reject(struct s2n_connection *conn)
@@ -121,7 +123,9 @@ S2N_RESULT s2n_early_data_accept_or_reject(struct s2n_connection *conn)
      *# If any of these checks fail, the server MUST NOT respond with the
      *# extension
      **/
-    if (!s2n_early_data_is_valid_for_connection(conn)) {
+    /* A client doesn't know the ALPN until EncryptedExtensions, where
+     * s2n_server_early_data_indication_recv checks it. */
+    if (!s2n_result_is_ok(s2n_early_data_validate(conn, conn->mode == S2N_SERVER))) {
         RESULT_GUARD(s2n_connection_set_early_data_state(conn, S2N_EARLY_DATA_REJECTED));
         return S2N_RESULT_OK;
     }
