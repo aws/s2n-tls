@@ -146,8 +146,12 @@ fn successful_client_auth() {
 fn failed_server_auth() {
     let server_cfg: S2NConfig = server_config(false, true).build().unwrap().into();
 
-    // Client does not trust server cert
-    let client_cfg: S2NConfig = client_config(false, false).build().unwrap().into();
+    // Client trusts only an unrelated CA, so it parses the server's chain and then rejects it.
+    let mut client_builder = client_config(false, false);
+    client_builder
+        .trust_pem(&read_to_bytes(PemType::CACert, SigType::Ecdsa256))
+        .unwrap();
+    let client_cfg: S2NConfig = client_builder.build().unwrap().into();
 
     let mut pair =
         TlsConnPair::<S2NConnection, S2NConnection>::from_configs(&client_cfg, &server_cfg);
@@ -161,8 +165,21 @@ fn failed_server_auth() {
     let server_own = pair.server.connection().selected_cert().unwrap();
     assert_chain_valid(&server_own);
 
-    // Client cannot retrieve peer's unvalidated cert.
+    // Client cannot retrieve peer's validated cert chain.
     assert!(pair.client.connection().peer_cert_chain().is_err());
+
+    // The client CAN retrieve the unverified peer cert chain for diagnostics
+    // (the cert was parsed before validation failed).
+    let unverified = pair.client.connection().unverified_peer_cert_chain();
+    let chain = unverified.unwrap();
+    assert_chain_valid(&chain);
+
+    // The unverified chain should match what the server sent.
+    let unverified_leaf = chain.iter().next().unwrap().unwrap();
+    let unverified_der = unverified_leaf.der().unwrap();
+    let server_own_cert = server_own.iter().next().unwrap().unwrap();
+    let server_own_der = server_own_cert.der().unwrap();
+    assert_eq!(unverified_der, server_own_der);
 }
 
 // ============================================================================
@@ -171,8 +188,12 @@ fn failed_server_auth() {
 
 #[test]
 fn failed_client_auth() {
-    // Server does not trust client cert.
-    let server_cfg: S2NConfig = server_config(true, false).build().unwrap().into();
+    // Server trusts only an unrelated CA, so it parses the client's chain and then rejects it.
+    let mut server_builder = server_config(true, false);
+    server_builder
+        .trust_pem(&read_to_bytes(PemType::CACert, SigType::Ecdsa256))
+        .unwrap();
+    let server_cfg: S2NConfig = server_builder.build().unwrap().into();
     let client_cfg: S2NConfig = client_config(true, true).build().unwrap().into();
 
     let mut pair =
@@ -187,7 +208,7 @@ fn failed_client_auth() {
     assert!(client_own.is_some());
     assert_chain_valid(&client_own.unwrap());
 
-    // Server cannot retrieve peer's unvalidated cert.
+    // Server cannot retrieve peer's validated cert chain.
     assert!(pair
         .server
         .connection()
@@ -195,6 +216,11 @@ fn failed_client_auth() {
         .unwrap()
         .is_none());
     assert!(pair.server.connection().peer_cert_chain().is_err());
+
+    // The server CAN retrieve the unverified peer cert chain for diagnostics.
+    let unverified = pair.server.connection().unverified_peer_cert_chain();
+    let chain = unverified.unwrap();
+    assert_chain_valid(&chain);
 }
 
 /// Strip the last PEM-encoded certificate from a chain.
