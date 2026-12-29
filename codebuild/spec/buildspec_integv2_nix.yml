@@ -72,7 +72,7 @@ batch:
 phases:
   install:
     commands:
-      - if [[ $(date +%u) -eq 0 ]]; then nix store gc; fi
+      - if [[ $(date +%u) -eq 7 ]]; then nix store gc; fi
       - |
         # Configure S3 bucket as a nix substituter so nix develop pulls from it automatically.
         mkdir -p ~/.config/nix
