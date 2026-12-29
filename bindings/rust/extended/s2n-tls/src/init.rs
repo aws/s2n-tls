@@ -110,11 +110,11 @@ mod mem {
         let layout = if let Some(layout) = layout(requested_len) {
             layout
         } else {
-            return s2n_status_code::SUCCESS;
+            return s2n_status_code::FAILURE;
         };
         *ptr = alloc(layout) as *mut _;
 
-        if ptr.is_null() {
+        if (*ptr).is_null() {
             s2n_status_code::FAILURE
         } else {
             *allocated_len = requested_len;

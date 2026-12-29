@@ -80,6 +80,10 @@ pub const COMPATIBILITY_NEGOTIATED_GENERAL20251201: &str =
 pub const COMPATIBILITY_NEGOTIATED_FIPS20251201: &str = "compatibility.negotiated.fips20251201";
 pub const COMPATIBILITY_NEGOTIATED_CNSA1: &str = "compatibility.negotiated.cnsa1";
 pub const COMPATIBILITY_NEGOTIATED_CNSA2: &str = "compatibility.negotiated.cnsa2";
+pub const INCOMPATIBLE_GENERAL20251201: &str = "incompatible.general20251201";
+pub const INCOMPATIBLE_FIPS20251201: &str = "incompatible.fips20251201";
+pub const INCOMPATIBLE_CNSA1: &str = "incompatible.cnsa1";
+pub const INCOMPATIBLE_CNSA2: &str = "incompatible.cnsa2";
 pub const SECURITY_POLICY_PREFIX: &str = "tls_policy";
 pub const SECURITY_POLICY_TOO_MANY: &str = "tls_policy.TOO_MANY";
 
@@ -87,6 +91,7 @@ pub fn security_policy_name(policy: &str) -> String {
     format!("{SECURITY_POLICY_PREFIX}.{policy}")
 }
 
+pub const KEY_SHARE_OVERFLOW: &str = "group.key_share_overflow";
 pub const SSLV2_CLIENT_HELLO: &str = "sslv2_client_hello";
 pub const HELLO_RETRY_REQUEST_COUNT: &str = "hello_retry_request_count";
 pub const HANDSHAKE_DURATION_US: &str = "handshake_duration_us";
@@ -103,6 +108,11 @@ pub const ALL_SCALARS: &[&str] = &[
     COMPATIBILITY_NEGOTIATED_FIPS20251201,
     COMPATIBILITY_NEGOTIATED_CNSA1,
     COMPATIBILITY_NEGOTIATED_CNSA2,
+    INCOMPATIBLE_GENERAL20251201,
+    INCOMPATIBLE_FIPS20251201,
+    INCOMPATIBLE_CNSA1,
+    INCOMPATIBLE_CNSA2,
+    KEY_SHARE_OVERFLOW,
     SSLV2_CLIENT_HELLO,
     HELLO_RETRY_REQUEST_COUNT,
     HANDSHAKE_SUCCESS_COUNT,
@@ -166,6 +176,12 @@ fn alert_metric_name(slot: usize, prefix: &'static str) -> &'static str {
 fn client_issue_metric_name(slot: usize, prefix: &'static str) -> &'static str {
     telemetry_label(slot, ClientIssue::key_from_slot(slot).unwrap(), prefix)
 }
+
+pub const KEY_SHARE_GROUPS: CounterGroup = CounterGroup {
+    prefix: "group.key_share",
+    count: GROUP_COUNT,
+    name_from_slot: group_metric_name,
+};
 
 pub const ALERTS: CounterGroup = CounterGroup {
     prefix: "alert",

@@ -43,6 +43,25 @@ S2N_RESULT s2n_event_handshake_populate(struct s2n_connection *conn, struct s2n_
 }
 
 /**
+ * Record the group of a key share from the client's first ClientHello.
+ *
+ * Groups past S2N_EVENT_MAX_KEY_SHARES are dropped and flagged as overflow.
+ */
+S2N_RESULT s2n_event_handshake_record_key_share(struct s2n_event_handshake *event, uint16_t group)
+{
+    RESULT_ENSURE_REF(event);
+
+    if (event->client_key_share_count >= S2N_EVENT_MAX_KEY_SHARES) {
+        event->client_key_share_overflow = true;
+        return S2N_RESULT_OK;
+    }
+
+    event->client_key_shares[event->client_key_share_count] = group;
+    event->client_key_share_count++;
+    return S2N_RESULT_OK;
+}
+
+/**
  * Send the completed handshake event by calling the appropriate method
  * on the subscriber.
  * 

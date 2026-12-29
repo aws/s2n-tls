@@ -1056,7 +1056,9 @@ int s2n_conn_set_handshake_type(struct s2n_connection *conn)
             /* We reuse the session if a valid TLS12 ticket is provided.
              * Otherwise, we will perform a full handshake and then generate
              * a new session ticket. */
-            if (s2n_result_is_ok(s2n_resume_decrypt_session(conn, &conn->client_ticket_to_decrypt))) {
+            if (s2n_result_is_ok(s2n_resume_decrypt_session(conn, &conn->client_ticket_to_decrypt))
+                    && s2n_result_is_ok(s2n_deserialize_resumption_state(conn,
+                            &conn->client_ticket_to_decrypt.blob, &conn->client_ticket_to_decrypt))) {
                 /* Ensure that we have not been able to resume without setting the master secret */
                 uint8_t zero_block[S2N_TLS_SECRET_LEN] = { 0 };
                 POSIX_ENSURE(!s2n_constant_time_equals(conn->secrets.version.tls12.master_secret,
@@ -1084,7 +1086,7 @@ int s2n_conn_set_handshake_type(struct s2n_connection *conn)
 
     /* If a TLS session is resumed, the Server should respond in its ServerHello with the same SessionId the
      * Client sent in the ClientHello. */
-    if (conn->actual_protocol_version <= S2N_TLS12 && conn->mode == S2N_SERVER && s2n_allowed_to_cache_connection(conn)) {
+    if (conn->actual_protocol_version <= S2N_TLS12 && conn->mode == S2N_SERVER && s2n_allowed_to_cache_connection(conn) > 0) {
         int r = s2n_resume_from_cache(conn);
         if (r == S2N_SUCCESS || (r < S2N_SUCCESS && S2N_ERROR_IS_BLOCKING(s2n_errno))) {
             return r;
@@ -1779,6 +1781,8 @@ int s2n_negotiate(struct s2n_connection *conn, s2n_blocked_status *blocked)
     conn->handshake_event.handshake_time_ns += negotiate_end - negotiate_start;
 
     if (result == S2N_SUCCESS) {
+        POSIX_GUARD_RESULT(s2n_client_session_store_on_handshake_complete(conn));
+
         conn->handshake_event.handshake_end_ns = negotiate_end;
         POSIX_GUARD_RESULT(s2n_event_handshake_populate(conn, &conn->handshake_event));
         POSIX_GUARD_RESULT(s2n_event_handshake_send(conn, &conn->handshake_event));

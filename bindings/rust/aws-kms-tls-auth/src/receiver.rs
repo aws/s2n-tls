@@ -51,7 +51,7 @@ impl ReceiverSecrets {
 
         for epoch_secret in key_map.values() {
             let psk_identity = PskIdentity::new(client_identity.session_name.blob(), epoch_secret)?;
-            if psk_identity == client_identity {
+            if psk_identity.ct_eq(&client_identity) {
                 let psk_secret =
                     epoch_secret.new_psk_secret(client_identity.session_name.blob())?;
                 return EpochSecret::psk_from_parts(psk_identity, psk_secret)
@@ -200,6 +200,12 @@ impl PskReceiver {
     ///   of KMS keys, because the PskReceiver has to do brute force linear matching
     ///   to find the KMS key that was used for a client identity. This costs ~ 300ns
     ///   per trusted key, and thus is negligible for small amounts of trusted keys.
+    ///
+    ///   A client matches only if the ARN it is configured with is listed here.
+    ///   This is not access control: a key is trusted by its key material, so a
+    ///   peer with `kms:GenerateMac` on any Multi-Region replica of a trusted key
+    ///   can authenticate. Keeping two groups of peers apart requires separate
+    ///   KMS keys.
     pub async fn initialize(
         kms_client: Client,
         trusted_key_arns: Vec<KeyArn>,

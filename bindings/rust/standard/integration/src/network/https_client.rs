@@ -59,7 +59,11 @@ async fn https_get(
     config.set_security_policy(security_policy).unwrap();
 
     let connector = HttpsConnector::new(config.build().unwrap());
-    let client: Client<_, Empty<Bytes>> = Client::builder(TokioExecutor::new()).build(connector);
+    // Some sites send response headers larger than hyper's 16 KB default
+    // (e.g. www.youtube.com), so allow up to 64 KB.
+    let client: Client<_, Empty<Bytes>> = Client::builder(TokioExecutor::new())
+        .http2_max_header_list_size(64 * 1024)
+        .build(connector);
 
     let uri = Uri::from_str(uri).unwrap();
     client.get(uri).await

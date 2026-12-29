@@ -132,6 +132,7 @@ jobs:
             ${{matrix.pkg-prefix}}-rustup
             make
             git
+            perl
             diffutils
             jq
 

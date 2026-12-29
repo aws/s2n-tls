@@ -149,22 +149,29 @@ static int s2n_set_p_g_Ys_dh_params(struct s2n_dh_params *dh_params, struct s2n_
     POSIX_ENSURE(p->size <= INT_MAX, S2N_ERR_INTEGER_OVERFLOW);
     POSIX_ENSURE(g->size <= INT_MAX, S2N_ERR_INTEGER_OVERFLOW);
     POSIX_ENSURE(Ys->size <= INT_MAX, S2N_ERR_INTEGER_OVERFLOW);
-    BIGNUM *bn_p = BN_bin2bn((const unsigned char *) p->data, p->size, NULL);
-    BIGNUM *bn_g = BN_bin2bn((const unsigned char *) g->data, g->size, NULL);
-    BIGNUM *bn_Ys = BN_bin2bn((const unsigned char *) Ys->data, Ys->size, NULL);
+    DEFER_CLEANUP(BIGNUM *bn_p = BN_bin2bn((const unsigned char *) p->data, p->size, NULL), BN_free_pointer);
+    DEFER_CLEANUP(BIGNUM *bn_g = BN_bin2bn((const unsigned char *) g->data, g->size, NULL), BN_free_pointer);
+    DEFER_CLEANUP(BIGNUM *bn_Ys = BN_bin2bn((const unsigned char *) Ys->data, Ys->size, NULL), BN_free_pointer);
+    POSIX_ENSURE(bn_p != NULL && bn_g != NULL && bn_Ys != NULL, S2N_ERR_DH_PARAMS_CREATE);
 
 #if S2N_OPENSSL_VERSION_AT_LEAST(1, 1, 0)
     /* Per https://www.openssl.org/docs/man1.1.0/crypto/DH_get0_pqg.html:
 	* values that have been passed in should not be freed directly after this function has been called
 	*/
     POSIX_GUARD_OSSL(DH_set0_pqg(dh_params->dh, bn_p, NULL, bn_g), S2N_ERR_DH_PARAMS_CREATE);
+    bn_p = NULL;
+    bn_g = NULL;
 
     /* Same as DH_set0_pqg */
     POSIX_GUARD_OSSL(DH_set0_key(dh_params->dh, bn_Ys, NULL), S2N_ERR_DH_PARAMS_CREATE);
+    bn_Ys = NULL;
 #else
     dh_params->dh->p = bn_p;
     dh_params->dh->g = bn_g;
     dh_params->dh->pub_key = bn_Ys;
+    bn_p = NULL;
+    bn_g = NULL;
+    bn_Ys = NULL;
 #endif
 
     return S2N_SUCCESS;
@@ -236,9 +243,17 @@ int s2n_dh_params_to_p_g_Ys(struct s2n_dh_params *server_dh_params, struct s2n_s
     const BIGNUM *bn_g = s2n_get_g_dh_param(server_dh_params);
     const BIGNUM *bn_Ys = s2n_get_Ys_dh_param(server_dh_params);
 
-    uint16_t p_size = BN_num_bytes(bn_p);
-    uint16_t g_size = BN_num_bytes(bn_g);
-    uint16_t Ys_size = BN_num_bytes(bn_Ys);
+    /* Reject sizes that don't fit in the uint16 wire encoding before truncating. */
+    int p_num_bytes = BN_num_bytes(bn_p);
+    int g_num_bytes = BN_num_bytes(bn_g);
+    int Ys_num_bytes = BN_num_bytes(bn_Ys);
+    POSIX_ENSURE(p_num_bytes >= 0 && p_num_bytes <= UINT16_MAX, S2N_ERR_DH_SERIALIZING);
+    POSIX_ENSURE(g_num_bytes >= 0 && g_num_bytes <= UINT16_MAX, S2N_ERR_DH_SERIALIZING);
+    POSIX_ENSURE(Ys_num_bytes >= 0 && Ys_num_bytes <= UINT16_MAX, S2N_ERR_DH_SERIALIZING);
+
+    uint16_t p_size = p_num_bytes;
+    uint16_t g_size = g_num_bytes;
+    uint16_t Ys_size = Ys_num_bytes;
     uint8_t *p = NULL;
     uint8_t *g = NULL;
     uint8_t *Ys = NULL;
@@ -269,7 +284,7 @@ int s2n_dh_params_to_p_g_Ys(struct s2n_dh_params *server_dh_params, struct s2n_s
 int s2n_dh_compute_shared_secret_as_client(struct s2n_dh_params *server_dh_params, struct s2n_stuffer *Yc_out,
         struct s2n_blob *shared_key)
 {
-    struct s2n_dh_params client_params = { 0 };
+    DEFER_CLEANUP(struct s2n_dh_params client_params = { 0 }, s2n_dh_params_free);
     uint8_t *client_pub_key = NULL;
     uint16_t client_pub_key_size = 0;
     int shared_key_size = 0;
@@ -281,18 +296,22 @@ int s2n_dh_compute_shared_secret_as_client(struct s2n_dh_params *server_dh_param
 
     const BIGNUM *client_pub_key_bn = s2n_get_Ys_dh_param(&client_params);
     POSIX_ENSURE_REF(client_pub_key_bn);
-    client_pub_key_size = BN_num_bytes(client_pub_key_bn);
+    /* Reject sizes that don't fit in the uint16 wire encoding before truncating. */
+    int client_pub_key_num_bytes = BN_num_bytes(client_pub_key_bn);
+    if (client_pub_key_num_bytes < 0 || client_pub_key_num_bytes > UINT16_MAX) {
+        POSIX_GUARD(s2n_free(shared_key));
+        POSIX_BAIL(S2N_ERR_DH_WRITING_PUBLIC_KEY);
+    }
+    client_pub_key_size = client_pub_key_num_bytes;
     POSIX_GUARD(s2n_stuffer_write_uint16(Yc_out, client_pub_key_size));
     client_pub_key = s2n_stuffer_raw_write(Yc_out, client_pub_key_size);
     if (client_pub_key == NULL) {
         POSIX_GUARD(s2n_free(shared_key));
-        POSIX_GUARD(s2n_dh_params_free(&client_params));
         POSIX_BAIL(S2N_ERR_DH_WRITING_PUBLIC_KEY);
     }
 
     if (BN_bn2bin(client_pub_key_bn, client_pub_key) != client_pub_key_size) {
         POSIX_GUARD(s2n_free(shared_key));
-        POSIX_GUARD(s2n_dh_params_free(&client_params));
         POSIX_BAIL(S2N_ERR_DH_COPYING_PUBLIC_KEY);
     }
 
@@ -302,13 +321,10 @@ int s2n_dh_compute_shared_secret_as_client(struct s2n_dh_params *server_dh_param
     shared_key_size = DH_compute_key(shared_key->data, server_pub_key_bn, client_params.dh);
     if (shared_key_size < 0) {
         POSIX_GUARD(s2n_free(shared_key));
-        POSIX_GUARD(s2n_dh_params_free(&client_params));
         POSIX_BAIL(S2N_ERR_DH_SHARED_SECRET);
     }
 
     s2n_dh_pad_shared_secret(shared_key, shared_key_size, server_dh_params_size);
-
-    POSIX_GUARD(s2n_dh_params_free(&client_params));
 
     return S2N_SUCCESS;
 }

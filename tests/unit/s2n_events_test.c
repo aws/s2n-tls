@@ -85,5 +85,25 @@ int main(int argc, char **argv)
         EXPECT_EQUAL(subscriber.invoked, 1);
     }
 
+    /* s2n_event_handshake_record_key_share: only the first S2N_EVENT_MAX_KEY_SHARES are stored */
+    {
+        struct s2n_event_handshake event = { 0 };
+        for (uint16_t group = 1; group <= S2N_EVENT_MAX_KEY_SHARES; group++) {
+            EXPECT_OK(s2n_event_handshake_record_key_share(&event, group));
+            EXPECT_EQUAL(event.client_key_share_count, group);
+            EXPECT_FALSE(event.client_key_share_overflow);
+        }
+        for (uint16_t i = 0; i < S2N_EVENT_MAX_KEY_SHARES; i++) {
+            EXPECT_EQUAL(event.client_key_shares[i], i + 1);
+        }
+
+        EXPECT_OK(s2n_event_handshake_record_key_share(&event, 100));
+        EXPECT_TRUE(event.client_key_share_overflow);
+        EXPECT_EQUAL(event.client_key_share_count, S2N_EVENT_MAX_KEY_SHARES);
+        for (uint16_t i = 0; i < S2N_EVENT_MAX_KEY_SHARES; i++) {
+            EXPECT_EQUAL(event.client_key_shares[i], i + 1);
+        }
+    };
+
     END_TEST();
 }

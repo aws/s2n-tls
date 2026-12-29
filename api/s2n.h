@@ -1264,6 +1264,30 @@ S2N_API extern int s2n_config_send_max_fragment_length(struct s2n_config *config
 S2N_API extern int s2n_config_accept_max_fragment_length(struct s2n_config *config);
 
 /**
+ * Sets the maximum size of outgoing record payloads (the "fragment length") for all
+ * connections using this configuration.
+ *
+ * This is the config-level equivalent of `s2n_connection_prefer_throughput` and
+ * `s2n_connection_prefer_low_latency`, but accepts any fragment length rather
+ * than a fixed preset.
+ *
+ * `max_fragment_length` must be greater than 0 and no larger than the TLS maximum
+ * fragment length of 16384 (2^14) bytes.
+ *
+ * @note A TLS negotiated maximum fragment length (see `s2n_config_send_max_fragment_length`
+ * and `s2n_config_accept_max_fragment_length`) overrides this preference: the
+ * smaller of the two values is used for a connection.
+ *
+ * @note This setting only affects outgoing records. It does not limit the size
+ * of records received from the peer.
+ *
+ * @param config The configuration object being updated
+ * @param max_fragment_length The maximum outgoing fragment length, in bytes
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
+ */
+S2N_API extern int s2n_config_set_max_fragment_length(struct s2n_config *config, uint16_t max_fragment_length);
+
+/**
  * Sets the lifetime of the cached session state. The default value is 15 hours.
  *
  * @param config The configuration object being updated
@@ -1274,6 +1298,9 @@ S2N_API extern int s2n_config_set_session_state_lifetime(struct s2n_config *conf
 
 /**
  * Enable or disable session resumption using session ticket.
+ *
+ * A server only resumes a session if the client sends the same server name, compared as exact
+ * bytes, and the connection has the same client authentication type.
  *
  * @param config The configuration object being updated
  * @param enabled The configuration object being updated. Set to 1 to enable. Set to 0 to disable.
@@ -1286,6 +1313,9 @@ S2N_API extern int s2n_config_set_session_tickets_onoff(struct s2n_config *confi
  * 
  * @note Session caching will not be turned on unless all three session cache callbacks are set
  * prior to calling this function.
+ *
+ * A server only resumes a session if the client sends the same server name, compared as exact
+ * bytes, and the connection has the same client authentication type.
  *
  * @param config The configuration object being updated
  * @param enabled The configuration object being updated. Set to 1 to enable. Set to 0 to disable.
@@ -1346,6 +1376,33 @@ S2N_API extern int s2n_config_add_ticket_crypto_key(struct s2n_config *config, c
  * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
  */
 S2N_API extern int s2n_config_require_ticket_forward_secrecy(struct s2n_config *config, bool enabled);
+
+/**
+ * Allows TLS1.3 session resumption on connections with `S2N_CERT_AUTH_REQUIRED`.
+ *
+ * This must NEVER be used if client authentication distinguishes between multiple client
+ * identities. A resumed connection does not track the client certificate:
+ * `s2n_connection_client_cert_used()` returns 0 and no client certificate chain is available.
+ * Resumption only shows that a client certificate was verified in an earlier handshake
+ * (or received, if certificate verification is disabled). Revocation and expiry are not
+ * checked again, so keep session ticket key lifetimes and the keying material lifetime
+ * (`s2n_connection_set_server_keying_material_lifetime()`) short.
+ *
+ * Servers that share a session ticket key accept each other's tickets. Use a separate ticket
+ * key for each set of trusted client certificate authorities.
+ *
+ * Tickets are only issued after a handshake that verified a client certificate, or after a
+ * resumption, and are only accepted by connections with `S2N_CERT_AUTH_REQUIRED` and this
+ * option enabled. Connections with `S2N_CERT_AUTH_OPTIONAL` neither issue nor accept tickets.
+ * TLS1.2 is not supported.
+ *
+ * @note The default behavior is that resumption is not allowed with client authentication.
+ *
+ * @param config The config object being updated
+ * @param enabled Indicates if TLS1.3 session resumption is allowed with `S2N_CERT_AUTH_REQUIRED`
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
+ */
+S2N_API extern int s2n_config_set_client_auth_resumption(struct s2n_config *config, bool enabled);
 
 /**
  * Sets user defined context on the `s2n_config` object.
@@ -1905,6 +1962,18 @@ S2N_API extern int s2n_connection_prefer_throughput(struct s2n_connection *conn)
  * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
  */
 S2N_API extern int s2n_connection_prefer_low_latency(struct s2n_connection *conn);
+
+/**
+ * Gets the maximum size of outgoing record payloads (the "fragment length") for the connection.
+ *
+ * If kTLS is enabled for sending, the kernel sizes records and the TLS maximum
+ * fragment length is returned.
+ *
+ * @param conn A pointer to the connection object.
+ * @param max_fragment_length The maximum outgoing fragment length, in bytes.
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure
+ */
+S2N_API extern int s2n_connection_get_max_fragment_length(struct s2n_connection *conn, uint16_t *max_fragment_length);
 
 /**
  * Configure the connection to reduce potentially expensive calls to recv.
@@ -3041,6 +3110,9 @@ S2N_API int s2n_psk_set_hmac(struct s2n_psk *psk, s2n_psk_hmac hmac);
  * Note that a copy of `psk` is stored on the connection. The user is still responsible for freeing the 
  * memory associated with `psk`.
  *
+ * PSKs must be appended before the handshake chooses a PSK. If a PSK has already been chosen for
+ * the connection, this method fails with `S2N_ERR_INVALID_STATE`.
+ *
  * @param conn A pointer to the s2n_connection object that contains the list of PSKs supported.
  * @param psk A pointer to the `s2n_psk` object to be appended to the list of PSKs on the s2n connection.
  */
@@ -3779,7 +3851,9 @@ S2N_API int s2n_psk_configure_early_data(struct s2n_psk *psk, uint32_t max_early
  *
  * @param psk A pointer to the pre-shared key, created with `s2n_external_psk_new`.
  * @param application_protocol A pointer to the associated application protocol data. This data will be copied.
- * @param size The size of the data to read from the `application_protocol` pointer.
+ * @param size The size of the data to read from the `application_protocol` pointer. This must equal
+ * the length of the negotiated protocol (`strlen`) and exclude any null terminator, so do not pass
+ * `sizeof` of a string literal.
  * @returns A POSIX error signal. If successful, the application protocol was set.
  */
 S2N_API int s2n_psk_set_application_protocol(struct s2n_psk *psk, const uint8_t *application_protocol, uint8_t size);

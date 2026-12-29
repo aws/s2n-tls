@@ -469,6 +469,18 @@ let s2n_resume_decrypt_session_spec = do {
     crucible_return (crucible_term {{ 0 : [32] }});
 };
 
+// Specification for s2n_deserialize_resumption_state_spec. Like
+// s2n_resume_decrypt_session_spec, this is essentially a noop function that
+// returns 0 from the perspective of our current proof
+let s2n_deserialize_resumption_state_spec = do {
+    pconn <- crucible_alloc_readonly (llvm_struct "struct.s2n_connection");
+    ticket <- crucible_alloc_readonly (llvm_struct "struct.s2n_blob");
+    from <- crucible_alloc_readonly (llvm_struct "struct.s2n_stuffer");
+
+    crucible_execute_func [pconn, ticket, from];
+    crucible_return (crucible_term {{ 0 : [32] }});
+};
+
 // Specification for s2n_socket_write_cork. The relevant part is
 // that it increments the 'corked' ghost variable to 1 to
 // indicate that the socket has been corked.

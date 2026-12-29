@@ -41,7 +41,11 @@
  * |   5   | (8,7) |  2  |  4627  |  2592  |  32    |
  * |=======+=======+=====+========+========+========|
  */
-#define S2N_MLDSA_MAX_PUB_KEY_SIZE 2592
+#define S2N_MLDSA44_PUB_KEY_SIZE   1312
+#define S2N_MLDSA65_PUB_KEY_SIZE   1952
+#define S2N_MLDSA87_PUB_KEY_SIZE   2592
+#define S2N_MLDSA_MAX_PUB_KEY_SIZE S2N_MLDSA87_PUB_KEY_SIZE
 
 bool s2n_mldsa_is_supported();
+S2N_RESULT s2n_mldsa_get_nid(const EVP_PKEY *pkey, int *nid_out);
 S2N_RESULT s2n_mldsa_init_mu_hash(struct s2n_hash_state *state, const struct s2n_pkey *pub_key);

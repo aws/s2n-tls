@@ -36,7 +36,7 @@
  *
  * This constant is enforced via unit tests.
  */
-#define S2N_TLS13_MAX_FIXED_NEW_SESSION_TICKET_SIZE 112
+#define S2N_TLS13_MAX_FIXED_NEW_SESSION_TICKET_SIZE 104
 
 int s2n_server_nst_recv(struct s2n_connection *conn)
 {
@@ -162,11 +162,16 @@ S2N_RESULT s2n_server_nst_write(struct s2n_connection *conn, uint32_t *lifetime_
     struct s2n_stuffer output = { 0 };
     RESULT_GUARD_POSIX(s2n_stuffer_init(&output, session_ticket));
 
-    struct s2n_ticket_key *key = s2n_get_ticket_encrypt_decrypt_key(conn->config);
-    RESULT_ENSURE(key != NULL, S2N_ERR_NO_TICKET_ENCRYPT_DECRYPT_KEY);
+    /* The lookup returns a pointer into the shared, unsynchronized config->ticket_keys array.
+     * A concurrent call to s2n_config_add_ticket_crypto_key (key rotation) can reallocate,
+     * shift, or overwrite that array, invalidating the pointer. Copy the key to the stack
+     * immediately so later operations never dereference memory another thread might change. */
+    struct s2n_ticket_key *key_ptr = s2n_get_ticket_encrypt_decrypt_key(conn->config);
+    RESULT_ENSURE(key_ptr != NULL, S2N_ERR_NO_TICKET_ENCRYPT_DECRYPT_KEY);
+    struct s2n_ticket_key key = *key_ptr;
 
-    RESULT_GUARD(s2n_generate_ticket_lifetime(conn, key->intro_timestamp, lifetime_hint_in_secs));
-    RESULT_GUARD(s2n_resume_encrypt_session_ticket(conn, key, &output));
+    RESULT_GUARD(s2n_generate_ticket_lifetime(conn, key.intro_timestamp, lifetime_hint_in_secs));
+    RESULT_GUARD(s2n_resume_encrypt_session_ticket(conn, &key, &output));
 
     return S2N_RESULT_OK;
 }
@@ -189,10 +194,8 @@ S2N_RESULT s2n_tls13_server_nst_send(struct s2n_connection *conn, s2n_blocked_st
         return S2N_RESULT_OK;
     }
 
-    /* Don't issue tickets under client auth: resumption is not supported in that
-     * case (see s2n_select_resumption_psk), so the ticket could never be used.
-     */
-    if (s2n_connection_is_client_auth_enabled(conn)) {
+    /* With client auth, only issue tickets that can be used to resume */
+    if (s2n_connection_is_client_auth_enabled(conn) && !s2n_resume_client_auth_ticket_allowed(conn)) {
         return S2N_RESULT_OK;
     }
 
@@ -309,8 +312,21 @@ S2N_RESULT s2n_tls13_server_nst_write(struct s2n_connection *conn, struct s2n_st
     RESULT_ENSURE_REF(conn);
     RESULT_ENSURE_REF(output);
 
-    struct s2n_ticket_key *key = s2n_get_ticket_encrypt_decrypt_key(conn->config);
-    RESULT_ENSURE(key != NULL, S2N_ERR_NO_TICKET_ENCRYPT_DECRYPT_KEY);
+    /* Second check of the issue rule, in case a caller skips s2n_tls13_server_nst_send */
+    RESULT_ENSURE(!s2n_connection_is_client_auth_enabled(conn) || s2n_resume_client_auth_ticket_allowed(conn),
+            S2N_ERR_SAFETY);
+
+    /* Sanity check: for mTLS, confirm the client has been fully validated before issuing a
+     * ticket, in case s2n-tls someday supports 0.5 RTT server send. */
+    RESULT_ENSURE(!s2n_connection_is_client_auth_enabled(conn) || is_handshake_complete(conn), S2N_ERR_SAFETY);
+
+    /* The lookup returns a pointer into the shared, unsynchronized config->ticket_keys array.
+     * A concurrent call to s2n_config_add_ticket_crypto_key (key rotation) can reallocate,
+     * shift, or overwrite that array, invalidating the pointer. Copy the key to the stack
+     * immediately so later operations never dereference memory another thread might change. */
+    struct s2n_ticket_key *key_ptr = s2n_get_ticket_encrypt_decrypt_key(conn->config);
+    RESULT_ENSURE(key_ptr != NULL, S2N_ERR_NO_TICKET_ENCRYPT_DECRYPT_KEY);
+    struct s2n_ticket_key key = *key_ptr;
 
     struct s2n_ticket_fields *ticket_fields = &conn->tls13_ticket_fields;
 
@@ -321,7 +337,7 @@ S2N_RESULT s2n_tls13_server_nst_write(struct s2n_connection *conn, struct s2n_st
     RESULT_GUARD_POSIX(s2n_stuffer_reserve_uint24(output, &message_size));
 
     uint32_t ticket_lifetime_in_secs = 0;
-    RESULT_GUARD(s2n_generate_ticket_lifetime(conn, key->intro_timestamp, &ticket_lifetime_in_secs));
+    RESULT_GUARD(s2n_generate_ticket_lifetime(conn, key.intro_timestamp, &ticket_lifetime_in_secs));
 
     RESULT_ENSURE(ticket_lifetime_in_secs > 0, S2N_ERR_ZERO_LIFETIME_TICKET);
     RESULT_GUARD_POSIX(s2n_stuffer_write_uint32(output, ticket_lifetime_in_secs));
@@ -353,7 +369,7 @@ S2N_RESULT s2n_tls13_server_nst_write(struct s2n_connection *conn, struct s2n_st
     /* Write ticket */
     struct s2n_stuffer_reservation ticket_size = { 0 };
     RESULT_GUARD_POSIX(s2n_stuffer_reserve_uint16(output, &ticket_size));
-    RESULT_GUARD(s2n_resume_encrypt_session_ticket(conn, key, output));
+    RESULT_GUARD(s2n_resume_encrypt_session_ticket(conn, &key, output));
     RESULT_GUARD_POSIX(s2n_stuffer_write_vector_size(&ticket_size));
 
     RESULT_GUARD_POSIX(s2n_extension_list_send(S2N_EXTENSION_LIST_NST, conn, output));

@@ -72,6 +72,7 @@ int main(int argc, char **argv)
         struct s2n_stuffer key_share_extension = { 0 };
         struct s2n_connection *conn = NULL;
         EXPECT_NOT_NULL(conn = s2n_connection_new(S2N_CLIENT));
+        EXPECT_SUCCESS(s2n_connection_set_cipher_preferences(conn, "20240503"));
 
         uint32_t key_share_size = 0;
         EXPECT_OK(s2n_extensions_client_key_share_size(conn, &key_share_size));
@@ -98,6 +99,7 @@ int main(int argc, char **argv)
             struct s2n_stuffer key_share_extension = { 0 };
             struct s2n_connection *conn = NULL;
             EXPECT_NOT_NULL(conn = s2n_connection_new(S2N_CLIENT));
+            EXPECT_SUCCESS(s2n_connection_set_cipher_preferences(conn, "20240503"));
             EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&key_share_extension, 0));
 
             EXPECT_SUCCESS(s2n_client_key_share_extension.send(conn, &key_share_extension));
@@ -119,6 +121,7 @@ int main(int argc, char **argv)
             struct s2n_stuffer key_share_extension = { 0 };
             struct s2n_connection *conn = NULL;
             EXPECT_NOT_NULL(conn = s2n_connection_new(S2N_CLIENT));
+            EXPECT_SUCCESS(s2n_connection_set_cipher_preferences(conn, "20240503"));
             EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&key_share_extension, 0));
             EXPECT_SUCCESS(s2n_client_key_share_extension.send(conn, &key_share_extension));
 
@@ -342,6 +345,7 @@ int main(int argc, char **argv)
         {
             struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT);
             EXPECT_NOT_NULL(conn);
+            EXPECT_SUCCESS(s2n_connection_set_cipher_preferences(conn, "20240503"));
 
             const struct s2n_ecc_preferences *ecc_preferences = NULL;
             EXPECT_SUCCESS(s2n_connection_get_ecc_preferences(conn, &ecc_preferences));
@@ -458,6 +462,115 @@ int main(int argc, char **argv)
             EXPECT_TRUE(IS_HELLO_RETRY_HANDSHAKE(server_conn));
 
             EXPECT_SUCCESS(s2n_stuffer_free(&key_share_extension));
+            EXPECT_SUCCESS(s2n_connection_free(server_conn));
+        };
+
+        /* Test that s2n_client_key_share_extension.recv records the group of each key share
+         * in the handshake event, including groups that the server does not support. */
+        {
+            const uint16_t groups[] = { 0x0a0a, 29, 4588 };
+
+            struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER);
+            EXPECT_NOT_NULL(server_conn);
+            server_conn->actual_protocol_version = S2N_TLS13;
+            EXPECT_OK(s2n_set_all_mutually_supported_groups(server_conn));
+
+            struct s2n_stuffer key_share_extension = { 0 };
+            EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&key_share_extension, 0));
+            EXPECT_SUCCESS(s2n_stuffer_write_uint16(&key_share_extension, s2n_array_len(groups) * 5));
+            for (size_t i = 0; i < s2n_array_len(groups); i++) {
+                EXPECT_SUCCESS(s2n_stuffer_write_uint16(&key_share_extension, groups[i]));
+                EXPECT_SUCCESS(s2n_stuffer_write_uint16(&key_share_extension, 1));
+                EXPECT_SUCCESS(s2n_stuffer_write_uint8(&key_share_extension, 0));
+            }
+
+            EXPECT_SUCCESS(s2n_client_key_share_extension.recv(server_conn, &key_share_extension));
+
+            struct s2n_event_handshake *event = &server_conn->handshake_event;
+            EXPECT_EQUAL(event->client_key_share_count, s2n_array_len(groups));
+            for (size_t i = 0; i < s2n_array_len(groups); i++) {
+                EXPECT_EQUAL(event->client_key_shares[i], groups[i]);
+            }
+            EXPECT_FALSE(event->client_key_share_overflow);
+
+            EXPECT_SUCCESS(s2n_stuffer_free(&key_share_extension));
+            EXPECT_SUCCESS(s2n_connection_free(server_conn));
+        };
+
+        /* Test that s2n_client_key_share_extension.recv only records the first
+         * S2N_EVENT_MAX_KEY_SHARES key shares, and sets the overflow flag. */
+        {
+            const uint16_t groups[] = { 1, 2, 3, 4, 5, 6 };
+
+            struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER);
+            EXPECT_NOT_NULL(server_conn);
+            server_conn->actual_protocol_version = S2N_TLS13;
+            EXPECT_OK(s2n_set_all_mutually_supported_groups(server_conn));
+
+            struct s2n_stuffer key_share_extension = { 0 };
+            EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&key_share_extension, 0));
+            EXPECT_SUCCESS(s2n_stuffer_write_uint16(&key_share_extension, s2n_array_len(groups) * 5));
+            for (size_t i = 0; i < s2n_array_len(groups); i++) {
+                EXPECT_SUCCESS(s2n_stuffer_write_uint16(&key_share_extension, groups[i]));
+                EXPECT_SUCCESS(s2n_stuffer_write_uint16(&key_share_extension, 1));
+                EXPECT_SUCCESS(s2n_stuffer_write_uint8(&key_share_extension, 0));
+            }
+
+            EXPECT_SUCCESS(s2n_client_key_share_extension.recv(server_conn, &key_share_extension));
+
+            struct s2n_event_handshake *event = &server_conn->handshake_event;
+            EXPECT_EQUAL(event->client_key_share_count, S2N_EVENT_MAX_KEY_SHARES);
+            for (size_t i = 0; i < S2N_EVENT_MAX_KEY_SHARES; i++) {
+                EXPECT_EQUAL(event->client_key_shares[i], groups[i]);
+            }
+            EXPECT_TRUE(event->client_key_share_overflow);
+
+            EXPECT_SUCCESS(s2n_stuffer_free(&key_share_extension));
+            EXPECT_SUCCESS(s2n_connection_free(server_conn));
+        };
+
+        /* Test that s2n_client_key_share_extension.recv does not overwrite the
+         * key shares of the first ClientHello with those of the retried ClientHello. */
+        {
+            struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT);
+            EXPECT_NOT_NULL(client_conn);
+            struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER);
+            EXPECT_NOT_NULL(server_conn);
+            server_conn->actual_protocol_version = S2N_TLS13;
+            EXPECT_OK(s2n_set_all_mutually_supported_groups(server_conn));
+
+            const struct s2n_ecc_preferences *ecc_pref = NULL;
+            EXPECT_SUCCESS(s2n_connection_get_ecc_preferences(server_conn, &ecc_pref));
+            EXPECT_NOT_NULL(ecc_pref);
+
+            /* the first ClientHello offers one key share for a group the server ignores,
+             * which triggers a retry */
+            struct s2n_stuffer first_extension = { 0 };
+            EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&first_extension, 0));
+            EXPECT_SUCCESS(s2n_stuffer_write_uint16(&first_extension, 5));
+            EXPECT_SUCCESS(s2n_stuffer_write_uint16(&first_extension, 0x0a0a));
+            EXPECT_SUCCESS(s2n_stuffer_write_uint16(&first_extension, 1));
+            EXPECT_SUCCESS(s2n_stuffer_write_uint8(&first_extension, 0));
+            EXPECT_SUCCESS(s2n_client_key_share_extension.recv(server_conn, &first_extension));
+            EXPECT_TRUE(IS_HELLO_RETRY_HANDSHAKE(server_conn));
+            EXPECT_EQUAL(server_conn->handshake_event.client_key_share_count, 1);
+            EXPECT_EQUAL(server_conn->handshake_event.client_key_shares[0], 0x0a0a);
+
+            /* the retried ClientHello has a single key share for a different group */
+            EXPECT_SUCCESS(s2n_set_connection_hello_retry_flags(client_conn));
+            client_conn->kex_params.server_ecc_evp_params.negotiated_curve = ecc_pref->ecc_curves[0];
+            struct s2n_stuffer retry_extension = { 0 };
+            EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&retry_extension, 0));
+            EXPECT_SUCCESS(s2n_client_key_share_extension.send(client_conn, &retry_extension));
+            EXPECT_SUCCESS(s2n_client_key_share_extension.recv(server_conn, &retry_extension));
+
+            EXPECT_EQUAL(server_conn->handshake_event.client_key_share_count, 1);
+            EXPECT_EQUAL(server_conn->handshake_event.client_key_shares[0], 0x0a0a);
+            EXPECT_FALSE(server_conn->handshake_event.client_key_share_overflow);
+
+            EXPECT_SUCCESS(s2n_stuffer_free(&first_extension));
+            EXPECT_SUCCESS(s2n_stuffer_free(&retry_extension));
+            EXPECT_SUCCESS(s2n_connection_free(client_conn));
             EXPECT_SUCCESS(s2n_connection_free(server_conn));
         };
 

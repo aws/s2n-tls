@@ -360,6 +360,10 @@ fn entry_writes_match_metric_names_catalog() {
         compatibility_negotiated_fips20251201: 1,
         compatibility_negotiated_cnsa1: 1,
         compatibility_negotiated_cnsa2: 1,
+        incompatible_general20251201: 1,
+        incompatible_fips20251201: 1,
+        incompatible_cnsa1: 1,
+        incompatible_cnsa2: 1,
         sslv2_client_hello: 1,
         handshake_duration_us: 1,
         handshake_compute_us: 1,
@@ -437,6 +441,10 @@ struct ObservationCollector {
 }
 
 impl ObservationCollector {
+    fn is_absent(&self, name: &str) -> bool {
+        !self.metrics.iter().any(|(metric, _)| metric == name)
+    }
+
     fn observations(&self, name: &str) -> &[metrique_writer::Observation] {
         let matches: Vec<_> = self
             .metrics
@@ -533,10 +541,13 @@ fn latency_metrics_carry_handshake_count_as_occurrences() {
 }
 
 /// Failed handshakes never contribute latency (the subscriber returns early
-/// after recording the failure), so they must not be counted in the
-/// occurrences: otherwise the average is deflated.
+/// after recording the failure). A window where every handshake failed has no
+/// latency samples, so the latency metrics must be omitted. Writing a
+/// `Repeated` observation with zero occurrences is a validation error in
+/// formatters such as QueryLog, which drops the whole record and loses the
+/// failure counts.
 #[test]
-fn latency_occurrences_exclude_failures() {
+fn latency_metrics_omitted_when_all_handshakes_fail() {
     use s2n_tls_metrics_schema::record::FrozenHandshakeRecord;
 
     let record = FrozenHandshakeRecord {
@@ -547,34 +558,46 @@ fn latency_occurrences_exclude_failures() {
     let collector = write_handshake(&record);
 
     for name in [names::HANDSHAKE_DURATION_US, names::HANDSHAKE_COMPUTE_US] {
-        assert_eq!(
-            collector.observations(name),
-            [metrique_writer::Observation::Repeated {
-                total: 0.0,
-                occurrences: 0,
-            }],
-            "{name}"
-        );
+        assert!(collector.is_absent(name), "{name}");
     }
+    // the failure count is still reported
+    assert_eq!(
+        collector.observations(names::HANDSHAKE_FAILURE_COUNT),
+        [metrique_writer::Observation::Unsigned(4)]
+    );
 }
 
-/// A record with no handshakes must still write the latency metrics, with zero
-/// occurrences. Zero occurrences is explicitly allowed by `Observation` and
-/// must not produce a validation error.
+/// No `Repeated` observation may ever have zero occurrences, whatever the
+/// record contains.
 #[test]
-fn latency_metrics_with_no_handshakes_have_zero_occurrences() {
+fn no_repeated_observation_has_zero_occurrences() {
     use s2n_tls_metrics_schema::record::FrozenHandshakeRecord;
 
-    let collector = write_handshake(&FrozenHandshakeRecord::default());
+    let records = [
+        FrozenHandshakeRecord::default(),
+        FrozenHandshakeRecord {
+            handshake_failure_count: 4,
+            ..Default::default()
+        },
+        FrozenHandshakeRecord {
+            synthetic_traffic_count: 2,
+            ..Default::default()
+        },
+        FrozenHandshakeRecord {
+            handshake_success_count: 1,
+            handshake_duration_us: 10,
+            ..Default::default()
+        },
+    ];
 
-    for name in [names::HANDSHAKE_DURATION_US, names::HANDSHAKE_COMPUTE_US] {
-        assert_eq!(
-            collector.observations(name),
-            [metrique_writer::Observation::Repeated {
-                total: 0.0,
-                occurrences: 0,
-            }],
-            "{name}"
-        );
+    for record in &records {
+        let collector = write_handshake(record);
+        for (name, observations) in &collector.metrics {
+            for observation in observations {
+                if let metrique_writer::Observation::Repeated { occurrences, .. } = observation {
+                    assert_ne!(*occurrences, 0, "{name}");
+                }
+            }
+        }
     }
 }

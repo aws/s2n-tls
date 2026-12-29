@@ -1013,6 +1013,61 @@ int main(int argc, char **argv)
         s2n_x509_trust_store_wipe(&trust_store);
     };
 
+    /* Test a very old OCSP response without nextUpdate field is expired.
+     * The age is chosen so that a signed 32-bit computation of days * seconds-per-day wraps.
+     */
+    {
+        struct s2n_x509_trust_store trust_store;
+        s2n_x509_trust_store_init_empty(&trust_store);
+        EXPECT_SUCCESS(s2n_x509_trust_store_from_ca_file(&trust_store, S2N_OCSP_CA_CERT, NULL));
+
+        struct s2n_x509_validator validator;
+        s2n_x509_validator_init(&validator, &trust_store, 1);
+
+        DEFER_CLEANUP(struct s2n_connection *connection = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(connection);
+        EXPECT_OK(s2n_connection_set_tls12_security_policy(connection));
+
+        struct host_verify_data verify_data = { .callback_invoked = 0, .found_name = 0, .name = NULL };
+        EXPECT_SUCCESS(s2n_connection_set_verify_host_callback(connection, verify_host_accept_everything, &verify_data));
+
+        DEFER_CLEANUP(struct s2n_stuffer cert_chain_stuffer = { 0 }, s2n_stuffer_free);
+        EXPECT_OK(s2n_test_cert_chain_data_from_pem(connection, S2N_OCSP_SERVER_CERT, &cert_chain_stuffer));
+        uint32_t chain_len = s2n_stuffer_data_available(&cert_chain_stuffer);
+        uint8_t *chain_data = s2n_stuffer_raw_read(&cert_chain_stuffer, chain_len);
+        EXPECT_NOT_NULL(chain_data);
+
+        DEFER_CLEANUP(struct s2n_pkey public_key_out = { 0 }, s2n_pkey_free);
+        EXPECT_SUCCESS(s2n_pkey_zero_init(&public_key_out));
+        s2n_pkey_type pkey_type = S2N_PKEY_TYPE_UNKNOWN;
+        EXPECT_OK(s2n_x509_validator_validate_cert_chain(&validator, connection, chain_data, chain_len, &pkey_type, &public_key_out));
+
+        DEFER_CLEANUP(struct s2n_stuffer ocsp_data_stuffer = { 0 }, s2n_stuffer_free);
+        EXPECT_SUCCESS(read_file(&ocsp_data_stuffer, S2N_OCSP_RESPONSE_NO_NEXT_UPDATE_DER, S2N_MAX_TEST_PEM_SIZE));
+        uint32_t ocsp_data_len = s2n_stuffer_data_available(&ocsp_data_stuffer);
+        EXPECT_TRUE(ocsp_data_len > 0);
+
+        /* thisUpdate is 2019-03-17 12:03:29 UTC (1552824209). Move the clock forward 49710 days and 24000 seconds. */
+        s2n_clock_time_nanoseconds old_clock = connection->config->wall_clock;
+        uint64_t timestamp_nanoseconds = ((uint64_t) 1552824209 + ((uint64_t) 49710 * 86400) + 24000) * ONE_SEC_IN_NANOS;
+        EXPECT_SUCCESS(s2n_config_set_wall_clock(connection->config, mock_time, &timestamp_nanoseconds));
+
+        /* The mocked time is after 2038, which a 32 bit time_t cannot represent,
+         * so the validator rejects it before computing the response age.
+         */
+        int expected_errno = S2N_ERR_CERT_EXPIRED;
+        if (!s2n_supports_large_time_t()) {
+            expected_errno = S2N_ERR_SAFETY;
+        }
+        EXPECT_ERROR_WITH_ERRNO(s2n_x509_validator_validate_cert_stapled_ocsp_response(&validator, connection,
+                                        s2n_stuffer_raw_read(&ocsp_data_stuffer, ocsp_data_len), ocsp_data_len),
+                expected_errno);
+
+        EXPECT_SUCCESS(s2n_config_set_wall_clock(connection->config, old_clock, NULL));
+        s2n_x509_validator_wipe(&validator);
+        s2n_x509_trust_store_wipe(&trust_store);
+    };
+
     /* Test valid OCSP date range, but with s2n PEM Parser */
     {
         struct s2n_x509_trust_store trust_store;
@@ -1644,6 +1699,67 @@ int main(int argc, char **argv)
         s2n_x509_trust_store_wipe(&trust_store);
     };
 
+    /* The certificate's only SAN is URI:foo://bar and its CN is s2nTestServer.
+     * The default host name validator only matches DNS SANs, so it never matches the URI SAN.
+     * The certificate still has a SAN, so the CN is not used as a fallback.
+     * A custom validator is still given the URI SAN, so it can accept foo://bar.
+     */
+    {
+        struct s2n_x509_trust_store trust_store;
+        s2n_x509_trust_store_init_empty(&trust_store);
+        EXPECT_EQUAL(0, s2n_x509_trust_store_from_ca_file(&trust_store, S2N_RSA_2048_SHA256_URI_SANS_CERT, NULL));
+
+        const struct {
+            const char *server_name;
+            bool custom_verifier;
+            bool accepted;
+        } test_cases[] = {
+            { .server_name = "foo://bar", .custom_verifier = false, .accepted = false },
+            { .server_name = "s2nTestServer", .custom_verifier = false, .accepted = false },
+            { .server_name = "foo://bar", .custom_verifier = true, .accepted = true },
+        };
+
+        for (size_t i = 0; i < s2n_array_len(test_cases); i++) {
+            struct s2n_x509_validator validator;
+            s2n_x509_validator_init(&validator, &trust_store, 1);
+
+            DEFER_CLEANUP(struct s2n_connection *connection = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(connection);
+            EXPECT_OK(s2n_connection_set_tls12_security_policy(connection));
+
+            EXPECT_SUCCESS(s2n_set_server_name(connection, test_cases[i].server_name));
+            struct host_verify_data verify_data = { .callback_invoked = 0, .found_name = 0, .name = "foo://bar" };
+            if (test_cases[i].custom_verifier) {
+                EXPECT_SUCCESS(s2n_connection_set_verify_host_callback(connection, verify_host_verify_alt, &verify_data));
+            }
+
+            DEFER_CLEANUP(struct s2n_stuffer cert_chain_stuffer = { 0 }, s2n_stuffer_free);
+            EXPECT_OK(s2n_test_cert_chain_data_from_pem(connection, S2N_RSA_2048_SHA256_URI_SANS_CERT,
+                    &cert_chain_stuffer));
+            uint32_t chain_len = s2n_stuffer_data_available(&cert_chain_stuffer);
+            uint8_t *chain_data = s2n_stuffer_raw_read(&cert_chain_stuffer, chain_len);
+            EXPECT_NOT_NULL(chain_data);
+
+            struct s2n_pkey public_key_out;
+            EXPECT_SUCCESS(s2n_pkey_zero_init(&public_key_out));
+            s2n_pkey_type pkey_type = S2N_PKEY_TYPE_UNKNOWN;
+            if (test_cases[i].accepted) {
+                EXPECT_OK(s2n_x509_validator_validate_cert_chain(&validator, connection, chain_data, chain_len,
+                        &pkey_type, &public_key_out));
+                EXPECT_EQUAL(1, verify_data.found_name);
+            } else {
+                EXPECT_ERROR_WITH_ERRNO(s2n_x509_validator_validate_cert_chain(&validator, connection, chain_data,
+                                                chain_len, &pkey_type, &public_key_out),
+                        S2N_ERR_CERT_INVALID_HOSTNAME);
+            }
+
+            s2n_pkey_free(&public_key_out);
+            s2n_x509_validator_wipe(&validator);
+        }
+
+        s2n_x509_trust_store_wipe(&trust_store);
+    };
+
     /* test validator in safe mode, with default host name validator. Connection server does not match alternative names on a certificate. */
     {
         struct s2n_x509_trust_store trust_store;
@@ -1977,7 +2093,8 @@ int main(int argc, char **argv)
         s2n_x509_validator_init(&validator, &trust_store, 1);
 
         struct s2n_config *config = s2n_config_new();
-        EXPECT_SUCCESS(s2n_config_set_cipher_preferences(config, "default_tls13"));
+        /* 20240503 is a security policy with a certificate_signature_preferences list that rejects SHA-1 */
+        EXPECT_SUCCESS(s2n_config_set_cipher_preferences(config, "20240503"));
 
         struct s2n_connection *connection = s2n_connection_new(S2N_CLIENT);
         EXPECT_SUCCESS(s2n_connection_set_config(connection, config));
@@ -2302,6 +2419,33 @@ int main(int argc, char **argv)
             /* X509_verify_cert finished successfully */
             EXPECT_TRUE(validator.state == VALIDATED);
         };
+    };
+
+    /* A cert whose subject matches its issuer's must still comply with cert preferences */
+    {
+        DEFER_CLEANUP(struct s2n_config *config = s2n_config_new_minimal(), s2n_config_ptr_free);
+        EXPECT_SUCCESS(s2n_config_set_verification_ca_location(config, S2N_SELF_ISSUED_CA, NULL));
+
+        DEFER_CLEANUP(struct s2n_x509_validator validator = { 0 }, s2n_x509_validator_wipe);
+        EXPECT_SUCCESS(s2n_x509_validator_init(&validator, &config->trust_store, 0));
+
+        DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT), s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(conn);
+        conn->security_policy_override = &security_policy_20250429;
+        EXPECT_SUCCESS(s2n_set_server_name(conn, "localhost"));
+
+        DEFER_CLEANUP(struct s2n_stuffer cert_chain_stuffer = { 0 }, s2n_stuffer_free);
+        EXPECT_OK(s2n_test_cert_chain_data_from_pem(conn, S2N_SELF_ISSUED_CERT, &cert_chain_stuffer));
+        uint32_t chain_len = s2n_stuffer_data_available(&cert_chain_stuffer);
+        uint8_t *chain_data = s2n_stuffer_raw_read(&cert_chain_stuffer, chain_len);
+        EXPECT_NOT_NULL(chain_data);
+
+        DEFER_CLEANUP(struct s2n_pkey public_key_out = { 0 }, s2n_pkey_free);
+        EXPECT_SUCCESS(s2n_pkey_zero_init(&public_key_out));
+        s2n_pkey_type pkey_type = S2N_PKEY_TYPE_UNKNOWN;
+        EXPECT_ERROR_WITH_ERRNO(s2n_x509_validator_validate_cert_chain(&validator, conn, chain_data, chain_len,
+                                        &pkey_type, &public_key_out),
+                S2N_ERR_SECURITY_POLICY_INCOMPATIBLE_CERT);
     };
 
     END_TEST();

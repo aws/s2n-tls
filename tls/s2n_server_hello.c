@@ -66,7 +66,7 @@ static int s2n_client_detect_downgrade_mechanism(struct s2n_connection *conn)
         if (s2n_constant_time_equals(downgrade_bytes, tls12_downgrade_protection_bytes, S2N_DOWNGRADE_PROTECTION_SIZE)) {
             POSIX_BAIL(S2N_ERR_PROTOCOL_DOWNGRADE_DETECTED);
         }
-    } else if (conn->client_protocol_version == S2N_TLS13 && conn->server_protocol_version <= S2N_TLS11) {
+    } else if (conn->client_protocol_version >= S2N_TLS12 && conn->server_protocol_version <= S2N_TLS11) {
         if (s2n_constant_time_equals(downgrade_bytes, tls11_downgrade_protection_bytes, S2N_DOWNGRADE_PROTECTION_SIZE)) {
             POSIX_BAIL(S2N_ERR_PROTOCOL_DOWNGRADE_DETECTED);
         }

@@ -25,6 +25,7 @@ pub mod cert_chain;
 pub mod client_hello;
 pub mod config;
 pub mod connection;
+pub mod early_data;
 pub mod enums;
 #[cfg(feature = "unstable-events")]
 pub mod events;
@@ -39,6 +40,9 @@ pub mod security;
 pub(crate) mod utilities;
 
 pub use s2n_tls_sys as ffi;
+
+/// The version of this crate.
+pub const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(any(feature = "unstable-testing", test))]
 pub mod testing;

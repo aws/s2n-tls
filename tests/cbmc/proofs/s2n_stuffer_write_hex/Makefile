@@ -37,6 +37,6 @@ PROJECT_SOURCES += $(SRCDIR)/utils/s2n_ensure.c
 PROJECT_SOURCES += $(SRCDIR)/utils/s2n_mem.c
 PROJECT_SOURCES += $(SRCDIR)/utils/s2n_safety.c
 
-UNWINDSET += s2n_stuffer_write_hex.3:$(call addone,$(MAX_BLOB_SIZE))
+UNWINDSET += s2n_stuffer_write_hex.4:$(call addone,$(MAX_BLOB_SIZE))
 
 include ../Makefile.common

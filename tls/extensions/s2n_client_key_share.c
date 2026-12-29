@@ -15,6 +15,7 @@
 
 #include "tls/extensions/s2n_client_key_share.h"
 
+#include "crypto/s2n_openssl.h"
 #include "crypto/s2n_pq.h"
 #include "error/s2n_errno.h"
 #include "stuffer/s2n_stuffer.h"
@@ -22,6 +23,7 @@
 #include "tls/s2n_kem_preferences.h"
 #include "tls/s2n_security_policies.h"
 #include "tls/s2n_tls13.h"
+#include "utils/s2n_events.h"
 #include "utils/s2n_safety.h"
 
 /**
@@ -98,7 +100,46 @@ static int s2n_generate_default_ecc_key_share(struct s2n_connection *conn, struc
          **/
         client_params->negotiated_curve = server_curve;
     } else {
+        /* The standalone share uses the kx hint if it is a curve we support,
+         * and otherwise the most preferred curve. The optimization below never
+         * changes which curve is offered, only whether a key has to be generated for it.
+         */
         client_params->negotiated_curve = ecc_pref->ecc_curves[0];
+        for (size_t i = 0; i < ecc_pref->count; i++) {
+            if (ecc_pref->ecc_curves[i]->iana_id == conn->kx_hint) {
+                client_params->negotiated_curve = ecc_pref->ecc_curves[i];
+                break;
+            }
+        }
+
+        /* The PQ hybrid share is generated first and contains a classical ECDHE key.
+         * If that key is already on the curve we want, reuse it instead of generating
+         * a second key on the same curve. RFC 9954 Section 3.2 permits reusing the
+         * key_exchange value of one algorithm across KeyShareEntries in a ClientHello:
+         * https://www.rfc-editor.org/rfc/rfc9954#section-3.2
+         */
+
+        /* EVP_PKEY_up_ref was added in OpenSSL 1.1.0 and is absent from OpenSSL 1.0.2,
+         * which s2n still supports. s2n normalizes LibreSSL's OPENSSL_VERSION_NUMBER in
+         * s2n_openssl.h, so this check is also correct for LibreSSL, and BoringSSL and
+         * AWS-LC both provide EVP_PKEY_up_ref.
+         */
+#if S2N_OPENSSL_VERSION_AT_LEAST(1, 1, 0)
+        struct s2n_ecc_evp_params *hybrid_ecc = &conn->kex_params.client_kem_group_params.ecc_params;
+        POSIX_ENSURE_REF(hybrid_ecc);
+        const struct s2n_ecc_named_curve *hybrid_curve = hybrid_ecc->negotiated_curve;
+
+        if (client_params->evp_pkey == NULL && hybrid_curve && hybrid_ecc->evp_pkey != NULL
+                && hybrid_curve == client_params->negotiated_curve) {
+            /*
+             * Assigning evp_pkey is what skips the keygen: s2n_ecdhe_parameters_send
+             * below only generates a key when evp_pkey is NULL, so it now just
+             * serializes this key into the standalone KeyShareEntry.
+             */
+            POSIX_GUARD_OSSL(EVP_PKEY_up_ref(hybrid_ecc->evp_pkey), S2N_ERR_ECDHE_GEN_KEY);
+            client_params->evp_pkey = hybrid_ecc->evp_pkey;
+        }
+#endif
     }
     POSIX_GUARD(s2n_ecdhe_parameters_send(client_params, out));
 
@@ -193,6 +234,15 @@ static int s2n_generate_default_pq_key_share(struct s2n_connection *conn, struct
     } else {
         client_params->kem_group = s2n_kem_preferences_get_highest_priority_group(kem_pref);
         POSIX_ENSURE_REF(client_params->kem_group);
+
+        /* If the kx hint is a KEM group we support, send it instead */
+        for (size_t i = 0; i < kem_pref->tls13_kem_group_count; i++) {
+            const struct s2n_kem_group *kem_group = kem_pref->tls13_kem_groups[i];
+            if (kem_group->iana_id == conn->kx_hint && s2n_kem_group_is_available(kem_group)) {
+                client_params->kem_group = kem_group;
+                break;
+            }
+        }
     }
 
     POSIX_GUARD(s2n_generate_pq_key_share(out, client_params));
@@ -453,6 +503,12 @@ static int s2n_client_key_share_recv(struct s2n_connection *conn, struct s2n_stu
         POSIX_GUARD(s2n_stuffer_init(&key_share, &key_share_blob));
         POSIX_GUARD(s2n_stuffer_skip_write(&key_share, share_size));
         keyshare_count++;
+
+        /* The second ClientHello replaces the first, so only the first one lists
+         * every key share that the client offered. */
+        if (!s2n_is_hello_retry_handshake(conn)) {
+            POSIX_GUARD_RESULT(s2n_event_handshake_record_key_share(&conn->handshake_event, named_group));
+        }
 
         /* Try to parse the share as ECC, then as PQ; will ignore
          * shares for unrecognized groups. */

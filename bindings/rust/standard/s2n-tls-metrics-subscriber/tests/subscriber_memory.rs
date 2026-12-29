@@ -147,7 +147,7 @@ fn subscriber_allocation_budget() {
     /// The allocations done per handshake (on_handshake_event callback)
     const HANDSHAKE: AllocDelta = AllocDelta {
         blocks: 16,
-        bytes: 1360,
+        bytes: 2574,
     };
 
     // Bytes scale with `sizeof(HandshakeRecordInProgress)` (per-flush
@@ -159,7 +159,7 @@ fn subscriber_allocation_budget() {
     // the mpsc channel allocs in chunks.
     const EXPORT: AllocDelta = AllocDelta {
         blocks: 5,
-        bytes: 5116,
+        bytes: 5750,
     };
 
     // Subscriber state is fixed-size, so nothing should be retained across

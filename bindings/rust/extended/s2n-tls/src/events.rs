@@ -31,8 +31,16 @@ impl<'a> HandshakeEvent<'a> {
     }
 
     /// Handshake duration, which includes network latency and waiting for the peer.
+    ///
+    /// Returns zero if the end timestamp is earlier than the start timestamp. We
+    /// use a monotonic clock so this _shouldn't_ happen, but we have seen this
+    /// behavior in the wild.
     pub fn duration(&self) -> Duration {
-        Duration::from_nanos(self.0.handshake_end_ns - self.0.handshake_start_ns)
+        Duration::from_nanos(
+            self.0
+                .handshake_end_ns
+                .saturating_sub(self.0.handshake_start_ns),
+        )
     }
 
     /// Handshake time, which is just the amount of time synchronously spent in s2n_negotiate.
@@ -40,6 +48,26 @@ impl<'a> HandshakeEvent<'a> {
     /// This is roughly the "cpu cost" of the handshake.
     pub fn synchronous_time(&self) -> Duration {
         Duration::from_nanos(self.0.handshake_time_ns)
+    }
+
+    /// The IANA group ids of the key shares in the client's first ClientHello,
+    /// in the order that they were sent.
+    ///
+    /// At most [`s2n_tls_sys::S2N_EVENT_MAX_KEY_SHARES`] groups are recorded,
+    /// see [`Self::client_key_shares_overflow`]. This is only populated on the
+    /// server side, and only if the client sent a TLS 1.3 key_share extension.
+    ///
+    /// Unlike [`crate::client_hello::ClientHello`], this still describes the
+    /// first ClientHello if the handshake required a HelloRetryRequest.
+    pub fn client_key_shares(&self) -> &[u16] {
+        let count = usize::from(self.0.client_key_share_count);
+        self.0.client_key_shares.get(..count).unwrap_or_default()
+    }
+
+    /// True if the client sent more key shares than are recorded in
+    /// [`Self::client_key_shares`].
+    pub fn client_key_shares_overflow(&self) -> bool {
+        self.0.client_key_share_overflow
     }
 
     /// Returns the outcome of the handshake, providing access to either the
@@ -104,7 +132,12 @@ impl Debug for HandshakeEvent<'_> {
         let mut s = f.debug_struct("HandshakeEvent");
         s.field("security_policy_label", &self.security_policy_label())
             .field("duration", &self.duration())
-            .field("synchronous_time", &self.synchronous_time());
+            .field("synchronous_time", &self.synchronous_time())
+            .field("client_key_shares", &self.client_key_shares())
+            .field(
+                "client_key_shares_overflow",
+                &self.client_key_shares_overflow(),
+            );
         match self.result() {
             HandshakeResult::Success(success) => {
                 s.field("protocol_version", &success.protocol_version())
@@ -567,5 +600,24 @@ mod tests {
         }
 
         Ok(())
+    }
+
+    /// The monotonic clock can step backwards on a misbehaving host, so
+    /// duration() must not panic when the end timestamp precedes the start.
+    #[test]
+    fn duration_saturates_if_clock_steps_backwards() {
+        // SAFETY: s2n_event_handshake only contains integers and pointers,
+        // for which all-zero is a valid value.
+        let mut raw: s2n_tls_sys::s2n_event_handshake = unsafe { std::mem::zeroed() };
+
+        raw.handshake_start_ns = 2_000;
+        raw.handshake_end_ns = 1_000;
+        assert_eq!(HandshakeEvent::new(&raw).duration(), Duration::ZERO);
+
+        raw.handshake_end_ns = 3_500;
+        assert_eq!(
+            HandshakeEvent::new(&raw).duration(),
+            Duration::from_nanos(1_500)
+        );
     }
 }

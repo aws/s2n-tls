@@ -21,6 +21,7 @@
 #include "api/unstable/events.h"
 #include "crypto/s2n_certificate.h"
 #include "crypto/s2n_dhe.h"
+#include "tls/s2n_client_session_store.h"
 #include "tls/s2n_crl.h"
 #include "tls/s2n_key_update.h"
 #include "tls/s2n_psk.h"
@@ -109,6 +110,7 @@ struct s2n_config {
     unsigned custom_blinding_set : 1;
 
     unsigned ticket_forward_secrecy : 1;
+    unsigned client_auth_resumption : 1;
 
     struct s2n_dh_params dhparams;
     /* Needed until we can deprecate s2n_config_add_cert_chain_and_key. This is
@@ -183,6 +185,10 @@ struct s2n_config {
 
     uint8_t mfl_code;
 
+    /* Maximum outgoing fragment length applied to connections using this config.
+     * Set via s2n_config_set_max_fragment_length. */
+    uint16_t max_fragment_length;
+
     uint8_t initial_tickets_to_send;
 
     struct s2n_x509_trust_store trust_store;
@@ -202,6 +208,12 @@ struct s2n_config {
 
     s2n_session_ticket_fn session_ticket_cb;
     void *session_ticket_ctx;
+    s2n_take_session_fn take_session_cb;
+    void *take_session_ctx;
+    s2n_set_kx_hint_fn set_kx_hint_cb;
+    void *set_kx_hint_ctx;
+    s2n_store_kx_hint_fn store_kx_hint_cb;
+    void *store_kx_hint_ctx;
 
     s2n_cert_request_callback cert_request_cb;
     void *cert_request_cb_ctx;

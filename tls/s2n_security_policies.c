@@ -72,7 +72,6 @@ const struct s2n_security_policy security_policy_20240502 = {
     },
 };
 
-/* TLS1.3 default as of 05/24 */
 const struct s2n_security_policy security_policy_20240503 = {
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &cipher_preferences_cloudfront_tls_1_2_2019,
@@ -229,6 +228,47 @@ const struct s2n_security_policy security_policy_20190801 = {
      */
     .signature_preferences = &s2n_signature_preferences_20200207,
     .ecc_preferences = &s2n_ecc_preferences_20200310,
+};
+
+const struct s2n_security_policy security_policy_TLS12_20261021_1 = {
+    .minimum_protocol_version = S2N_TLS12,
+    .cipher_preferences = &cipher_preferences_20261021_1,
+    .kem_preferences = &kem_preferences_null,
+    .signature_preferences = &s2n_signature_preferences_20250813,
+    .ecc_preferences = &s2n_ecc_preferences_20261021,
+};
+
+const struct s2n_security_policy security_policy_TLS10_20261021_1 = {
+    .minimum_protocol_version = S2N_TLS10,
+    .cipher_preferences = &cipher_preferences_20261021_2,
+    .kem_preferences = &kem_preferences_null,
+    .signature_preferences = &s2n_signature_preferences_20250813,
+    .ecc_preferences = &s2n_ecc_preferences_20261021,
+};
+
+/* Same cipher list as TLS12_20261021_1, but with a TLS 1.0 floor. */
+const struct s2n_security_policy security_policy_TLS10_20261021_2 = {
+    .minimum_protocol_version = S2N_TLS10,
+    .cipher_preferences = &cipher_preferences_20261021_1,
+    .kem_preferences = &kem_preferences_null,
+    .signature_preferences = &s2n_signature_preferences_20250813,
+    .ecc_preferences = &s2n_ecc_preferences_20261021,
+};
+
+const struct s2n_security_policy security_policy_TLS10_20261021_3 = {
+    .minimum_protocol_version = S2N_TLS10,
+    .cipher_preferences = &cipher_preferences_20261021_3,
+    .kem_preferences = &kem_preferences_null,
+    .signature_preferences = &s2n_signature_preferences_20250813,
+    .ecc_preferences = &s2n_ecc_preferences_20261021,
+};
+
+const struct s2n_security_policy security_policy_TLS10_20261021_4 = {
+    .minimum_protocol_version = S2N_TLS10,
+    .cipher_preferences = &cipher_preferences_20261021_4,
+    .kem_preferences = &kem_preferences_null,
+    .signature_preferences = &s2n_signature_preferences_20250813,
+    .ecc_preferences = &s2n_ecc_preferences_20261021,
 };
 
 const struct s2n_security_policy security_policy_20190802 = {
@@ -459,6 +499,47 @@ const struct s2n_security_policy security_policy_cloudfront_upstream_2025_08_08_
     .cipher_preferences = &cipher_preferences_cloudfront_upstream_2025_08_08_tls13,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
     .signature_preferences = &s2n_signature_preferences_20250821,
+    .ecc_preferences = &s2n_ecc_preferences_20230623,
+};
+
+/* Enables hybrid ML-KEM key exchange without enabling ML-DSA authentication. */
+const struct s2n_security_policy security_policy_cloudfront_upstream_2025_08_08_pq_kx = {
+    .minimum_protocol_version = S2N_SSLv3,
+    .cipher_preferences = &cipher_preferences_cloudfront_upstream_2025_08_08,
+    .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
+    .signature_preferences = &s2n_signature_preferences_20250820,
+    .ecc_preferences = &s2n_ecc_preferences_20230623,
+};
+
+const struct s2n_security_policy security_policy_cloudfront_upstream_2025_08_08_tls10_pq_kx = {
+    .minimum_protocol_version = S2N_TLS10,
+    .cipher_preferences = &cipher_preferences_cloudfront_upstream_2025_08_08,
+    .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
+    .signature_preferences = &s2n_signature_preferences_20250820,
+    .ecc_preferences = &s2n_ecc_preferences_20230623,
+};
+
+const struct s2n_security_policy security_policy_cloudfront_upstream_2025_08_08_tls11_pq_kx = {
+    .minimum_protocol_version = S2N_TLS11,
+    .cipher_preferences = &cipher_preferences_cloudfront_upstream_2025_08_08,
+    .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
+    .signature_preferences = &s2n_signature_preferences_20250820,
+    .ecc_preferences = &s2n_ecc_preferences_20230623,
+};
+
+const struct s2n_security_policy security_policy_cloudfront_upstream_2025_08_08_tls12_pq_kx = {
+    .minimum_protocol_version = S2N_TLS12,
+    .cipher_preferences = &cipher_preferences_cloudfront_upstream_2025_08_08,
+    .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
+    .signature_preferences = &s2n_signature_preferences_20250820,
+    .ecc_preferences = &s2n_ecc_preferences_20230623,
+};
+
+const struct s2n_security_policy security_policy_cloudfront_upstream_2025_08_08_tls13_pq_kx = {
+    .minimum_protocol_version = S2N_TLS13,
+    .cipher_preferences = &cipher_preferences_cloudfront_upstream_2025_08_08_tls13,
+    .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
+    .signature_preferences = &s2n_signature_preferences_20250820,
     .ecc_preferences = &s2n_ecc_preferences_20230623,
 };
 
@@ -1657,8 +1738,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_0_FIPS_2023_04 = {
     .minimum_protocol_version = S2N_TLS10,
     .cipher_preferences = &elb_security_policy_tls13_1_0_FIPS_2023_04,
     .kem_preferences = &kem_preferences_null,
-    .signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20261013,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1666,8 +1747,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_1_FIPS_2023_04 = {
     .minimum_protocol_version = S2N_TLS11,
     .cipher_preferences = &elb_security_policy_tls13_1_1_FIPS_2023_04,
     .kem_preferences = &kem_preferences_null,
-    .signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20261013,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1675,8 +1756,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_FIPS_2023_04 = {
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_FIPS_2023_04,
     .kem_preferences = &kem_preferences_null,
-    .signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20261013,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1684,8 +1765,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_Ext0_FIPS_2023_04
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_Ext0_FIPS_2023_04,
     .kem_preferences = &kem_preferences_null,
-    .signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20261013,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1693,8 +1774,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_Ext1_FIPS_2023_04
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_Ext1_FIPS_2023_04,
     .kem_preferences = &kem_preferences_null,
-    .signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20261013,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1702,8 +1783,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_Ext2_FIPS_2023_04
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_Ext2_FIPS_2023_04,
     .kem_preferences = &kem_preferences_null,
-    .signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20261013,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1711,8 +1792,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_Res_FIPS_2023_04 
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_Res_FIPS_2023_04,
     .kem_preferences = &kem_preferences_null,
-    .signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20261013,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1720,8 +1801,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_3_FIPS_2023_04 = {
     .minimum_protocol_version = S2N_TLS13,
     .cipher_preferences = &elb_security_policy_tls13_1_3_FIPS_2023_04,
     .kem_preferences = &kem_preferences_null,
-    .signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20261013,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1729,8 +1810,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_0_PQ_2025_09 = {
     .minimum_protocol_version = S2N_TLS10,
     .cipher_preferences = &elb_security_policy_tls13_1_0_2021_06,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20201021,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20250820,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20240603,
 };
 
@@ -1738,8 +1819,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_PQ_2025_09 = {
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_2021_06,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20250813,
-    .certificate_signature_preferences = &s2n_signature_preferences_20250813,
+    .signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
     .ecc_preferences = &s2n_ecc_preferences_20240603,
 };
 
@@ -1747,8 +1828,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_Res_PQ_2025_09 = 
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_Res_2021_06,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20250813,
-    .certificate_signature_preferences = &s2n_signature_preferences_20250813,
+    .signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
     .ecc_preferences = &s2n_ecc_preferences_20240603,
 };
 
@@ -1756,17 +1837,17 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_Ext1_PQ_2025_09 =
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_Ext1_2021_06,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20250813,
-    .certificate_signature_preferences = &s2n_signature_preferences_20250813,
+    .signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
     .ecc_preferences = &s2n_ecc_preferences_20240603,
 };
 
 const struct s2n_security_policy security_policy_elb_tls13_1_2_Ext2_PQ_2025_09 = {
     .minimum_protocol_version = S2N_TLS12,
-    .cipher_preferences = &elb_security_policy_tls13_1_2_Ext2_2021_06,
+    .cipher_preferences = &elb_security_policy_tls13_1_2_Ext2_PQ_2025_09,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20201021,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20250820,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20240603,
 };
 
@@ -1774,8 +1855,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_3_PQ_2025_09 = {
     .minimum_protocol_version = S2N_TLS13,
     .cipher_preferences = &elb_security_policy_tls13_1_3_2021_06,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20250813,
-    .certificate_signature_preferences = &s2n_signature_preferences_20250813,
+    .signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
     .ecc_preferences = &s2n_ecc_preferences_20240603,
 };
 
@@ -1783,8 +1864,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_0_FIPS_PQ_2025_09 =
     .minimum_protocol_version = S2N_TLS10,
     .cipher_preferences = &elb_security_policy_tls13_1_0_FIPS_2023_04,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20261013,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1792,8 +1873,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_FIPS_PQ_2025_09 =
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_FIPS_2023_04,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20250813,
-    .certificate_signature_preferences = &s2n_signature_preferences_20250813,
+    .signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1801,8 +1882,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_Ext0_FIPS_PQ_2025
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_Ext0_FIPS_2023_04,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20250813,
-    .certificate_signature_preferences = &s2n_signature_preferences_20250813,
+    .signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1810,8 +1891,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_Ext1_FIPS_PQ_2025
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_Ext1_FIPS_2023_04,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20250813,
-    .certificate_signature_preferences = &s2n_signature_preferences_20250813,
+    .signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1819,8 +1900,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_Ext2_FIPS_PQ_2025
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_Ext2_FIPS_2023_04,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
-    .certificate_signature_preferences = &s2n_signature_preferences_20200207_no_sha1,
+    .signature_preferences = &s2n_signature_preferences_20261013,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1828,8 +1909,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_2_Res_FIPS_PQ_2025_
     .minimum_protocol_version = S2N_TLS12,
     .cipher_preferences = &elb_security_policy_tls13_1_2_Res_FIPS_2023_04,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20250813,
-    .certificate_signature_preferences = &s2n_signature_preferences_20250813,
+    .signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1837,8 +1918,8 @@ const struct s2n_security_policy security_policy_elb_tls13_1_3_FIPS_PQ_2025_09 =
     .minimum_protocol_version = S2N_TLS13,
     .cipher_preferences = &elb_security_policy_tls13_1_3_FIPS_2023_04,
     .kem_preferences = &kem_preferences_pq_tls_1_3_ietf_2025_07,
-    .signature_preferences = &s2n_signature_preferences_20250813,
-    .certificate_signature_preferences = &s2n_signature_preferences_20250813,
+    .signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
+    .certificate_signature_preferences = &s2n_signature_preferences_20261013_no_sha224,
     .ecc_preferences = &s2n_ecc_preferences_20201021,
 };
 
@@ -1919,9 +2000,9 @@ struct s2n_security_policy_selection security_policy_selection[] = {
      * You likely also want to update the compatibility unit tests in (tests/unit/s2n_security_rules_test.c).
      */
     { .version = "default", .security_policy = &security_policy_20251014, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
-    { .version = "default_tls13", .security_policy = &security_policy_20240503, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "default_tls13", .security_policy = &security_policy_20251014, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "default_pq", .security_policy = &security_policy_20251014, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "default_fips", .security_policy = &security_policy_20251015, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
-    { .version = "default_pq", .security_policy = &security_policy_20250721, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "20241106", .security_policy = &security_policy_20241106, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "20240501", .security_policy = &security_policy_20240501, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "20240502", .security_policy = &security_policy_20240502, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
@@ -1937,6 +2018,11 @@ struct s2n_security_policy_selection security_policy_selection[] = {
     { .version = "20251014", .security_policy = &security_policy_20251014, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "20251015", .security_policy = &security_policy_20251015, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "20241001_pq_mixed", .security_policy = &security_policy_20241001_pq_mixed, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "TLS12_20261021_1", .security_policy = &security_policy_TLS12_20261021_1, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "TLS10_20261021_1", .security_policy = &security_policy_TLS10_20261021_1, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "TLS10_20261021_2", .security_policy = &security_policy_TLS10_20261021_2, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "TLS10_20261021_3", .security_policy = &security_policy_TLS10_20261021_3, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "TLS10_20261021_4", .security_policy = &security_policy_TLS10_20261021_4, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "ELBSecurityPolicy-TLS-1-0-2015-04", .security_policy = &security_policy_elb_2015_04, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     /* Not a mistake. TLS-1-0-2015-05 and 2016-08 are equivalent */
     { .version = "ELBSecurityPolicy-TLS-1-0-2015-05", .security_policy = &security_policy_elb_2016_08, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
@@ -1999,6 +2085,11 @@ struct s2n_security_policy_selection security_policy_selection[] = {
     { .version = "CloudFront-Upstream-TLS-1-1-2025-PQ", .security_policy = &security_policy_cloudfront_upstream_2025_08_08_tls11_pq, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "CloudFront-Upstream-TLS-1-2-2025-PQ", .security_policy = &security_policy_cloudfront_upstream_2025_08_08_tls12_pq, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "CloudFront-Upstream-TLS-1-3-2025-PQ", .security_policy = &security_policy_cloudfront_upstream_2025_08_08_tls13_pq, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "CloudFront-Upstream-2025-PQ-KX", .security_policy = &security_policy_cloudfront_upstream_2025_08_08_pq_kx, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "CloudFront-Upstream-TLS-1-0-2025-PQ-KX", .security_policy = &security_policy_cloudfront_upstream_2025_08_08_tls10_pq_kx, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "CloudFront-Upstream-TLS-1-1-2025-PQ-KX", .security_policy = &security_policy_cloudfront_upstream_2025_08_08_tls11_pq_kx, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "CloudFront-Upstream-TLS-1-2-2025-PQ-KX", .security_policy = &security_policy_cloudfront_upstream_2025_08_08_tls12_pq_kx, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
+    { .version = "CloudFront-Upstream-TLS-1-3-2025-PQ-KX", .security_policy = &security_policy_cloudfront_upstream_2025_08_08_tls13_pq_kx, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     /* CloudFront Viewer Facing */
     { .version = "CloudFront-SSL-v-3", .security_policy = &security_policy_cloudfront_ssl_v_3, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "CloudFront-TLS-1-0-2014", .security_policy = &security_policy_cloudfront_tls_1_0_2014, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
@@ -2137,7 +2228,6 @@ struct s2n_security_policy_selection security_policy_selection[] = {
     { .version = "test_all_tls12", .security_policy = &security_policy_test_all_tls12, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "test_all_tls13", .security_policy = &security_policy_test_all_tls13, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = "test_pq_only", .security_policy = &security_policy_test_pq_only, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
-    { .version = "null", .security_policy = &security_policy_null, .ecc_extension_required = 0, .pq_kem_extension_required = 0 },
     { .version = NULL, .security_policy = NULL, .ecc_extension_required = 0, .pq_kem_extension_required = 0 }
 };
 
@@ -2172,6 +2262,7 @@ const char *deprecated_security_policies[] = {
     "PQ-SIKE-TEST-TLS-1-0-2019-11",
     "PQ-SIKE-TEST-TLS-1-0-2020-02",
     "20240730",
+    "null",
 };
 const size_t deprecated_security_policies_len = s2n_array_len(deprecated_security_policies);
 
@@ -2232,6 +2323,10 @@ static int s2n_config_validate_security_policy(struct s2n_config *config, const 
     /* If the security policy's minimum version is higher than what libcrypto supports, return an error. */
     POSIX_ENSURE((security_policy->minimum_protocol_version <= s2n_get_highest_fully_supported_tls_version()), S2N_ERR_PROTOCOL_VERSION_UNSUPPORTED);
 
+    /* security_policy_null has no key exchange and no usable cipher suite, so it
+     * cannot pass the checks below. It remains exempted here only so that internal tests
+     * can install it as a policy that matches nothing.
+     */
     if (security_policy == &security_policy_null) {
         return S2N_SUCCESS;
     }
@@ -2308,16 +2403,14 @@ int s2n_security_policies_init()
             POSIX_GUARD_RESULT(s2n_validate_certificate_signature_preferences(certificate_signature_preference));
         }
 
-        if (security_policy != &security_policy_null) {
-            /* All policies must have at least one ecc curve or PQ kem group configured. */
-            bool ecc_kx_supported = ecc_preference->count > 0;
-            bool pq_kx_supported = kem_preference->tls13_kem_group_count > 0;
-            POSIX_ENSURE(ecc_kx_supported || pq_kx_supported, S2N_ERR_INVALID_SECURITY_POLICY);
+        /* All policies must have at least one ecc curve or PQ kem group configured. */
+        bool ecc_kx_supported = ecc_preference->count > 0;
+        bool pq_kx_supported = kem_preference->tls13_kem_group_count > 0;
+        POSIX_ENSURE(ecc_kx_supported || pq_kx_supported, S2N_ERR_INVALID_SECURITY_POLICY);
 
-            /* A PQ key exchange is only supported in TLS 1.3, so PQ-only policies must require TLS 1.3.*/
-            if (!ecc_kx_supported) {
-                POSIX_ENSURE(security_policy->minimum_protocol_version >= S2N_TLS13, S2N_ERR_INVALID_SECURITY_POLICY);
-            }
+        /* A PQ key exchange is only supported in TLS 1.3, so PQ-only policies must require TLS 1.3.*/
+        if (!ecc_kx_supported) {
+            POSIX_ENSURE(security_policy->minimum_protocol_version >= S2N_TLS13, S2N_ERR_INVALID_SECURITY_POLICY);
         }
 
         for (int j = 0; j < cipher_preference->count; j++) {

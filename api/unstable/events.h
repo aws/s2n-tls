@@ -27,6 +27,9 @@ extern "C" {
  */
 #define HANDSHAKE_EVENT_SENT UINT64_C(1) << 63
 
+/* The maximum number of key share groups recorded in s2n_event_handshake. */
+#define S2N_EVENT_MAX_KEY_SHARES 4
+
 struct s2n_event_handshake {
     /**
      * The negotiated protocol version
@@ -57,6 +60,20 @@ struct s2n_event_handshake {
      * The error name can be retrieved via s2n_strerror_name(error_code).
      */
     int error_code;
+    /**
+     * The IANA group ids of the key shares in the client's first ClientHello, in
+     * the order they were sent. Only the first S2N_EVENT_MAX_KEY_SHARES are
+     * recorded.
+     *
+     * The first ClientHello is not available after a HelloRetryRequest, because
+     * the second ClientHello replaces it. This is only populated by a server,
+     * and only if a TLS1.3 key_share extension was received.
+     */
+    uint16_t client_key_shares[S2N_EVENT_MAX_KEY_SHARES];
+    /* the number of valid entries in client_key_shares */
+    uint8_t client_key_share_count;
+    /* true if more than S2N_EVENT_MAX_KEY_SHARES key shares were sent */
+    bool client_key_share_overflow;
 };
 
 typedef void (*s2n_event_on_handshake_cb)(struct s2n_connection *conn, void *subscriber, struct s2n_event_handshake *event);

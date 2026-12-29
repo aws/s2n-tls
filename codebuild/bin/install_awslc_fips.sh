@@ -5,7 +5,7 @@ set -eu
 
 usage() {
     echo -e "\ninstall_awslc_fips.sh build_dir install_dir version"
-    echo -e "\tversion: 2022|2024|next\n"
+    echo -e "\tversion: 2022|2024|2025|next\n"
     exit 1
 }
 
@@ -65,6 +65,11 @@ case $VERSION in
   "2024")
     AWSLC_BRANCH=$(curl --silent $GH_RELEASE_URL \
       |grep -Po '"tag_name": "\KAWS-LC-FIPS-3.*?(?=")' |head -1)
+    ;;
+  "2025")
+    # AWS-LC-FIPS-4.x is not published as GitHub releases or tags, so use the
+    # long-term-support branch that it is released from.
+    AWSLC_BRANCH=fips-2025-09-12-lts
     ;;
   "next")
     AWSLC_BRANCH=main

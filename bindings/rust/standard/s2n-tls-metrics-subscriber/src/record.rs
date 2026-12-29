@@ -112,6 +112,11 @@ pub(crate) struct HandshakeRecordInProgress {
     supported_groups: Counter<GROUP_COUNT, Group>,
     supported_signatures: Counter<SIGNATURE_COUNT, Signature>,
 
+    /// groups of the key shares in the client's first ClientHello
+    key_share_groups: Counter<GROUP_COUNT, Group>,
+    /// handshakes where the client sent more key shares than s2n-tls records
+    key_share_overflow: AtomicU64,
+
     // chain counters will increment for both the ICA and the CA
     server_leaf_cert_key: Counter<CERT_KEY_COUNT, CertKeyType>,
     server_leaf_cert_sig: Counter<CERT_SIG_COUNT, CertSignatureAlgorithm>,
@@ -139,6 +144,14 @@ pub(crate) struct HandshakeRecordInProgress {
     compatibility_negotiated_fips20251201: AtomicU64,
     compatibility_negotiated_cnsa1: AtomicU64,
     compatibility_negotiated_cnsa2: AtomicU64,
+
+    // The complement of the client hello based `compatibility_*` counters. These
+    // are counted directly so that incompatibility is its own signal, rather than
+    // derived from other metrics.
+    incompatible_general20251201: AtomicU64,
+    incompatible_fips20251201: AtomicU64,
+    incompatible_cnsa1: AtomicU64,
+    incompatible_cnsa2: AtomicU64,
 
     client_issue: Counter<{ ClientIssue::COUNT }, ClientIssue>,
 
@@ -180,6 +193,8 @@ impl HandshakeRecordInProgress {
             supported_ciphers: Counter::new(),
             supported_protocols: Counter::new(),
             supported_signatures: Counter::new(),
+            key_share_groups: Counter::new(),
+            key_share_overflow: Default::default(),
 
             server_leaf_cert_key: Counter::new(),
             server_leaf_cert_sig: Counter::new(),
@@ -201,6 +216,11 @@ impl HandshakeRecordInProgress {
             compatibility_negotiated_fips20251201: AtomicU64::default(),
             compatibility_negotiated_cnsa1: AtomicU64::default(),
             compatibility_negotiated_cnsa2: AtomicU64::default(),
+
+            incompatible_general20251201: AtomicU64::default(),
+            incompatible_fips20251201: AtomicU64::default(),
+            incompatible_cnsa1: AtomicU64::default(),
+            incompatible_cnsa2: AtomicU64::default(),
 
             client_issue: Counter::new(),
 
@@ -292,6 +312,16 @@ impl HandshakeRecordInProgress {
             self.negotiated_signatures.increment(&sig);
         }
 
+        // The ClientHello on the connection is replaced by the second ClientHello
+        // after an HRR, so the first ClientHello's key shares come from the event.
+        event.client_key_shares().iter().for_each(|group| {
+            self.key_share_groups
+                .increment(&Group(s2n_codec::zerocopy::U16::new(*group)))
+        });
+        if event.client_key_shares_overflow() {
+            self.key_share_overflow.fetch_add(1, Ordering::Relaxed);
+        }
+
         // An HRR costs an additional round trip, so it's tracked separately from
         // the negotiated parameters that it was used to negotiate. The
         // HELLO_RETRY_REQUEST flag only appears in the TLS 1.3 handshake type
@@ -366,16 +396,26 @@ impl HandshakeRecordInProgress {
                     if General20251201::supported(&supported_parameter) {
                         self.compatibility_general20251201
                             .fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        self.incompatible_general20251201
+                            .fetch_add(1, Ordering::Relaxed);
                     }
                     if Fips20251201::supported(&supported_parameter) {
                         self.compatibility_fips20251201
                             .fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        self.incompatible_fips20251201
+                            .fetch_add(1, Ordering::Relaxed);
                     }
                     if Cnsa1::supported(&supported_parameter) {
                         self.compatibility_cnsa1.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        self.incompatible_cnsa1.fetch_add(1, Ordering::Relaxed);
                     }
                     if Cnsa2::supported(&supported_parameter) {
                         self.compatibility_cnsa2.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        self.incompatible_cnsa2.fetch_add(1, Ordering::Relaxed);
                     }
                     Some(supported_parameter)
                 }
@@ -516,6 +556,8 @@ impl HandshakeRecordInProgress {
             supported_ciphers: self.supported_ciphers.freeze(),
             supported_groups: self.supported_groups.freeze(),
             supported_signatures: self.supported_signatures.freeze(),
+            key_share_groups: self.key_share_groups.freeze(),
+            key_share_overflow: self.key_share_overflow.load(Ordering::Relaxed),
 
             server_leaf_cert_key: self.server_leaf_cert_key.freeze(),
             server_leaf_cert_sig: self.server_leaf_cert_sig.freeze(),
@@ -547,6 +589,11 @@ impl HandshakeRecordInProgress {
             compatibility_negotiated_cnsa2: self
                 .compatibility_negotiated_cnsa2
                 .load(Ordering::Relaxed),
+
+            incompatible_general20251201: self.incompatible_general20251201.load(Ordering::Relaxed),
+            incompatible_fips20251201: self.incompatible_fips20251201.load(Ordering::Relaxed),
+            incompatible_cnsa1: self.incompatible_cnsa1.load(Ordering::Relaxed),
+            incompatible_cnsa2: self.incompatible_cnsa2.load(Ordering::Relaxed),
 
             client_issues: self.client_issue.freeze(),
 
@@ -604,6 +651,39 @@ mod tests {
         let record = &records[0].as_schema().handshake;
         assert_eq!(record.handshake_success_count, 1);
         assert_eq!(record.hello_retry_request_count, 0);
+    }
+
+    /// The key shares come from the client's first ClientHello, which is no longer
+    /// available on the connection after a HelloRetryRequest.
+    #[test]
+    fn record_contents_key_share_groups() {
+        // the server strongly prefers secp384r1, but the client only key shares
+        // secp256r1. The second ClientHello contains only a secp384r1 key share,
+        // which must not be counted.
+        let hrr_endpoint = TestEndpoint::with_server_policy(&STRONGLY_PREFERRED_GROUPS_POLICY);
+        hrr_endpoint.client_handshake(&P256_PREFERRING_POLICY);
+        hrr_endpoint.subscriber.finish_record();
+
+        let records = hrr_endpoint.sink.records.lock().unwrap();
+        let record = &records[0].as_schema().handshake;
+        assert_eq!(record.hello_retry_request_count, 1);
+        assert_eq!(record.key_share_groups.get(&Group::secp256r1), 1);
+        assert_eq!(record.key_share_groups.get(&Group::secp384r1), 0);
+        assert_eq!(record.key_share_groups.total(), 1);
+        assert_eq!(record.key_share_overflow, 0);
+        drop(records);
+
+        // without an HRR, the negotiated group is one of the key shares
+        let endpoint = TestEndpoint::with_server_policy(&STRONGLY_PREFERRED_GROUPS_POLICY);
+        endpoint.client_handshake(&STRONGLY_PREFERRED_GROUPS_POLICY);
+        endpoint.subscriber.finish_record();
+
+        let records = endpoint.sink.records.lock().unwrap();
+        let record = &records[0].as_schema().handshake;
+        assert_eq!(record.hello_retry_request_count, 0);
+        let (_, negotiated, _) = record.negotiated_groups.iter_non_zero().next().unwrap();
+        assert_eq!(record.key_share_groups.get(&negotiated), 1);
+        assert_eq!(record.key_share_overflow, 0);
     }
 
     #[test]
@@ -808,7 +888,7 @@ mod tests {
         );
     }
 
-    /// ARBITRARY_POLICY_1 (20240503 / default_tls13) should be compatible with
+    /// ARBITRARY_POLICY_1 (20240503) should be compatible with
     /// General, Fips, and Cnsa1 profiles, but not CNSA2 (which requires MLKEM1024
     /// and mldsa87).
     #[test]
@@ -824,6 +904,36 @@ mod tests {
         assert_eq!(record.compatibility_fips20251201, 1);
         assert_eq!(record.compatibility_cnsa1, 1);
         assert_eq!(record.compatibility_cnsa2, 0);
+
+        assert_eq!(record.incompatible_general20251201, 0);
+        assert_eq!(record.incompatible_fips20251201, 0);
+        assert_eq!(record.incompatible_cnsa1, 0);
+        assert_eq!(record.incompatible_cnsa2, 1);
+    }
+
+    /// A client that only offers RSA key exchange ciphers is incompatible with
+    /// every profile.
+    #[test]
+    fn record_contents_incompatible_metrics() {
+        use s2n_tls::security::Policy;
+
+        let server_policy = Policy::from_version("test_all").unwrap();
+        let endpoint = TestEndpoint::with_server_policy(&server_policy);
+
+        endpoint.client_handshake(&Policy::from_version("test_all_rsa_kex").unwrap());
+        endpoint.subscriber.finish_record();
+        let records = endpoint.sink.records.lock().unwrap();
+        let record = &records[0].as_schema().handshake;
+
+        assert_eq!(record.compatibility_general20251201, 0);
+        assert_eq!(record.compatibility_fips20251201, 0);
+        assert_eq!(record.compatibility_cnsa1, 0);
+        assert_eq!(record.compatibility_cnsa2, 0);
+
+        assert_eq!(record.incompatible_general20251201, 1);
+        assert_eq!(record.incompatible_fips20251201, 1);
+        assert_eq!(record.incompatible_cnsa1, 1);
+        assert_eq!(record.incompatible_cnsa2, 1);
     }
 
     /// The `compatibility_negotiated_*` counters reflect whether the actually
@@ -926,6 +1036,10 @@ mod tests {
         assert_eq!(record.compatibility_fips20251201, 0);
         assert_eq!(record.compatibility_cnsa1, 0);
         assert_eq!(record.compatibility_cnsa2, 0);
+        assert_eq!(record.incompatible_general20251201, 0);
+        assert_eq!(record.incompatible_fips20251201, 0);
+        assert_eq!(record.incompatible_cnsa1, 0);
+        assert_eq!(record.incompatible_cnsa2, 0);
     }
 
     #[test]
@@ -944,7 +1058,7 @@ mod tests {
             match policies {
                 FrozenBoundedStringSet::Entries(set) => {
                     assert_eq!(set.len(), 1);
-                    assert!(set.contains("default_tls13"));
+                    assert!(set.contains("default"));
                 }
                 FrozenBoundedStringSet::TooMany => panic!("expected Entries"),
             }

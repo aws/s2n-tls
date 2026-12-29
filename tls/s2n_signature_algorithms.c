@@ -15,7 +15,10 @@
 
 #include "tls/s2n_signature_algorithms.h"
 
+#include <openssl/objects.h>
+
 #include "crypto/s2n_fips.h"
+#include "crypto/s2n_mldsa.h"
 #include "crypto/s2n_rsa_pss.h"
 #include "error/s2n_errno.h"
 #include "tls/s2n_auth_selection.h"
@@ -48,6 +51,21 @@ static S2N_RESULT s2n_signature_scheme_validate_for_send(struct s2n_connection *
 
     if (!s2n_is_rsa_pss_certs_supported()) {
         RESULT_ENSURE_NE(scheme->sig_alg, S2N_SIGNATURE_RSA_PSS_PSS);
+    }
+
+    /* Do not offer or accept ML-DSA if the libcrypto cannot actually use ML-DSA keys */
+    if (!s2n_mldsa_is_supported()) {
+        RESULT_ENSURE_NE(scheme->sig_alg, S2N_SIGNATURE_MLDSA);
+    }
+
+    /* Do not offer or accept a signature scheme that the libcrypto does not recognize.
+     * The legacy MD5+SHA1 scheme is exempt: its NID is a digest NID, not a signature NID.
+     */
+    if (scheme->hash_alg != S2N_HASH_MD5_SHA1) {
+        int digest_nid = NID_undef;
+        int pkey_nid = NID_undef;
+        RESULT_ENSURE(OBJ_find_sigid_algs(scheme->libcrypto_nid, &digest_nid, &pkey_nid) == 1,
+                S2N_ERR_INVALID_SIGNATURE_SCHEME);
     }
 
     return S2N_RESULT_OK;
@@ -464,7 +482,8 @@ S2N_RESULT s2n_signature_scheme_params_match(struct s2n_connection *conn, const 
         }
     } else if (pkey_type == S2N_PKEY_TYPE_MLDSA) {
 #if S2N_LIBCRYPTO_SUPPORTS_MLDSA
-        int mldsa_key_type = EVP_PKEY_pqdsa_get_type(evp_key);
+        int mldsa_key_type = NID_undef;
+        RESULT_GUARD(s2n_mldsa_get_nid(evp_key, &mldsa_key_type));
         RESULT_ENSURE(wire_scheme->libcrypto_nid == mldsa_key_type, S2N_ERR_INVALID_SIGNATURE_ALGORITHM);
 #else
         RESULT_BAIL(S2N_ERR_INVALID_SIGNATURE_ALGORITHM);

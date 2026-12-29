@@ -74,7 +74,8 @@ fn peer_requested_key_update_after_split() {
 
         #[cfg(not(windows))]
         {
-            let counts = read.key_update_counts().unwrap();
+            let client = s2n_tls::connection::split::reunite(read, write).unwrap();
+            let counts = client.key_update_counts().unwrap();
             assert_eq!(counts.recv_key_updates, 1, "read half updated the recv key");
             assert_eq!(
                 counts.send_key_updates, 1,

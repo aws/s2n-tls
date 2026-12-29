@@ -82,6 +82,9 @@ if [[ "$S2N_LIBCRYPTO" == "awslc-fips-2024" && ! -d "$AWSLC_FIPS_2024_INSTALL_DI
     codebuild/bin/install_awslc_fips_2024.sh "$(mktemp -d)" "$AWSLC_FIPS_2024_INSTALL_DIR" "2024" > /dev/null ;
 fi
 
+if [[ "$S2N_LIBCRYPTO" == "awslc-fips-2025" && ! -d "$AWSLC_FIPS_2025_INSTALL_DIR" ]]; then
+    codebuild/bin/install_awslc_fips_2025.sh "$(mktemp -d)" "$AWSLC_FIPS_2025_INSTALL_DIR" > /dev/null ;
+fi
 if [[ "$TESTS" == "integrationv2" || "$TESTS" == "ALL" ]]; then
     # Install tox
     if [[ "$DISTRO" == "ubuntu" ]]; then
@@ -112,12 +115,6 @@ if [[ "$TESTS" == "integrationv2" || "$TESTS" == "ALL" ]]; then
     fi
 
     if [[ "$DISTRO" == "ubuntu" ]]; then
-        # Install SSLyze for all Integration Tests on Ubuntu.
-        # There is a nassl dependency issue preventing this from working on on AL2 ARM (others?).
-        if [[ "$S2N_NO_SSLYZE" != "true" ]]; then
-            codebuild/bin/install_sslyze.sh
-        fi
-
         if [[ ! -x "$APACHE2_INSTALL_DIR/apache2.conf" ]]; then
             codebuild/bin/install_apache2.sh codebuild/bin/apache2 "$APACHE2_INSTALL_DIR"
         fi

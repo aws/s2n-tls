@@ -188,6 +188,7 @@ int s2n_pkey_evp_sign(const struct s2n_pkey *priv, s2n_signature_algorithm sig_a
 {
     POSIX_ENSURE_REF(priv);
     POSIX_ENSURE_REF(hash_state);
+    POSIX_GUARD_RESULT(s2n_pkey_evp_validate_sig_alg(priv, sig_alg));
 
     DEFER_CLEANUP(EVP_PKEY_CTX *pctx = s2n_evp_pkey_ctx_new(priv->pkey, hash_state->alg), EVP_PKEY_CTX_free_pointer);
     POSIX_ENSURE_REF(pctx);
@@ -355,7 +356,7 @@ int s2n_pkey_evp_decrypt(const struct s2n_pkey *key, struct s2n_blob *in, struct
      * If the padding is wrong, we return random output rather than failing.
      * That ensures that padding failures are treated the same as wrong outputs.
      */
-    POSIX_GUARD_RESULT(s2n_get_public_random_data(out));
+    POSIX_GUARD_RESULT(s2n_get_private_random_data(out));
     s2n_constant_time_pkcs1_unpad_or_dont(out->data, buffer.data, out_size, out->size);
 
     return S2N_SUCCESS;

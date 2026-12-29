@@ -28,6 +28,47 @@ bool s2n_mldsa_is_supported()
 }
 
 /*
+ * Determine which ML-DSA parameter set a key uses.
+ *
+ * EVP_PKEY_pqdsa_get_type() would return this directly, but it is not available
+ * in all supported libcryptos (for example, AWS-LC-FIPS 4.x). Each ML-DSA parameter
+ * set has a different fixed public key size (FIPS 204, Table 2), so the size of the
+ * raw public key identifies the parameter set.
+ *
+ * Any other size is treated as an unsupported key rather than guessed at.
+ */
+S2N_RESULT s2n_mldsa_get_nid(const EVP_PKEY *pkey, int *nid_out)
+{
+    RESULT_ENSURE_REF(pkey);
+    RESULT_ENSURE_REF(nid_out);
+    *nid_out = NID_undef;
+
+#if S2N_LIBCRYPTO_SUPPORTS_MLDSA
+    /* A NULL output buffer requests only the size of the public key. */
+    size_t public_key_size = 0;
+    RESULT_GUARD_OSSL(EVP_PKEY_get_raw_public_key(pkey, NULL, &public_key_size),
+            S2N_ERR_CERT_TYPE_UNSUPPORTED);
+
+    switch (public_key_size) {
+        case S2N_MLDSA44_PUB_KEY_SIZE:
+            *nid_out = S2N_NID_MLDSA44;
+            break;
+        case S2N_MLDSA65_PUB_KEY_SIZE:
+            *nid_out = S2N_NID_MLDSA65;
+            break;
+        case S2N_MLDSA87_PUB_KEY_SIZE:
+            *nid_out = S2N_NID_MLDSA87;
+            break;
+        default:
+            RESULT_BAIL(S2N_ERR_CERT_TYPE_UNSUPPORTED);
+    }
+    return S2N_RESULT_OK;
+#else
+    RESULT_BAIL(S2N_ERR_CERT_TYPE_UNSUPPORTED);
+#endif
+}
+
+/*
  * TLS uses pure ML-DSA, as opposed to pre-hash ML-DSA. However, pure ML-DSA
  * still supports a form of pre-hashing referred to as "external mu".
  *

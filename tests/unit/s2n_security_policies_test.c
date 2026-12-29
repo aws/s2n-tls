@@ -15,12 +15,16 @@
 
 #include "tls/s2n_security_policies.h"
 
+#include "crypto/s2n_cipher.h"
+#include "crypto/s2n_hmac.h"
 #include "crypto/s2n_mldsa.h"
 #include "crypto/s2n_pq.h"
 #include "crypto/s2n_rsa_pss.h"
 #include "s2n_test.h"
 #include "testlib/s2n_testlib.h"
+#include "tls/s2n_cipher_suites.h"
 #include "tls/s2n_kem.h"
+#include "tls/s2n_kex.h"
 #include "tls/s2n_signature_algorithms.h"
 #include "tls/s2n_tls.h"
 
@@ -256,11 +260,11 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_find_security_policy_from_version("default_tls13", &security_policy));
         EXPECT_TRUE(s2n_ecc_is_extension_required(security_policy));
         EXPECT_FALSE(s2n_pq_kem_is_extension_required(security_policy));
-        EXPECT_TRUE(s2n_security_policy_supports_tls13(security_policy));
-        EXPECT_EQUAL(0, security_policy->kem_preferences->kems);
-        EXPECT_NULL(security_policy->kem_preferences->tls13_kem_groups);
-        EXPECT_EQUAL(0, security_policy->kem_preferences->tls13_kem_group_count);
         EXPECT_NULL(security_policy->kem_preferences->kems);
+        EXPECT_EQUAL(0, security_policy->kem_preferences->kem_count);
+        EXPECT_EQUAL(security_policy->kem_preferences, &kem_preferences_pq_tls_1_3_ietf_2025_07);
+        EXPECT_EQUAL(3, security_policy->kem_preferences->tls13_kem_group_count);
+        EXPECT_TRUE(s2n_security_policy_supports_tls13(security_policy));
 
         /* The "all" security policy contains both TLS 1.2 KEM extension and TLS 1.3 KEM SupportedGroup entries*/
         security_policy = NULL;
@@ -408,6 +412,11 @@ int main(int argc, char **argv)
             "CloudFront-Upstream-TLS-1-2-2025-PQ",
             "CloudFront-Upstream-TLS-1-3-2025",
             "CloudFront-Upstream-TLS-1-3-2025-PQ",
+            "CloudFront-Upstream-2025-PQ-KX",
+            "CloudFront-Upstream-TLS-1-0-2025-PQ-KX",
+            "CloudFront-Upstream-TLS-1-1-2025-PQ-KX",
+            "CloudFront-Upstream-TLS-1-2-2025-PQ-KX",
+            "CloudFront-Upstream-TLS-1-3-2025-PQ-KX",
             /* AWS Common Runtime SDK */
             "AWS-CRT-SDK-SSLv3.0",
             "AWS-CRT-SDK-TLSv1.0",
@@ -639,13 +648,6 @@ int main(int argc, char **argv)
         EXPECT_EQUAL(config->security_policy->kem_preferences, &kem_preferences_null);
         EXPECT_EQUAL(config->security_policy->signature_preferences, &s2n_signature_preferences_20200207);
         EXPECT_EQUAL(config->security_policy->ecc_preferences, &s2n_ecc_preferences_20200310);
-
-        EXPECT_SUCCESS(s2n_config_set_cipher_preferences(config, "null"));
-        EXPECT_EQUAL(config->security_policy, &security_policy_null);
-        EXPECT_EQUAL(config->security_policy->cipher_preferences, &cipher_preferences_null);
-        EXPECT_EQUAL(config->security_policy->kem_preferences, &kem_preferences_null);
-        EXPECT_EQUAL(config->security_policy->signature_preferences, &s2n_signature_preferences_null);
-        EXPECT_EQUAL(config->security_policy->ecc_preferences, &s2n_ecc_preferences_null);
 
         EXPECT_SUCCESS(s2n_config_set_cipher_preferences(config, "test_all"));
         EXPECT_EQUAL(config->security_policy, &security_policy_test_all);
@@ -1065,6 +1067,22 @@ int main(int argc, char **argv)
                 EXPECT_ERROR_WITH_ERRNO(s2n_test_security_policies_compatible(&security_policy_20251115, "20260722", mldsa87_chain_and_key),
                         S2N_ERR_INVALID_SIGNATURE_SCHEME);
             }
+
+            /* CloudFront upstream PQ-KX policies do not negotiate ML-DSA, unlike the CloudFront upstream PQ policies */
+            if (s2n_mldsa_is_supported()) {
+                DEFER_CLEANUP(struct s2n_cert_chain_and_key *mldsa87_chain_and_key = NULL, s2n_cert_chain_and_key_ptr_free);
+                EXPECT_SUCCESS(s2n_test_cert_chain_and_key_new(&mldsa87_chain_and_key, S2N_MLDSA87_CERT, S2N_MLDSA87_KEY));
+
+                const struct s2n_security_policy *pq = NULL;
+                EXPECT_SUCCESS(s2n_find_security_policy_from_version("CloudFront-Upstream-TLS-1-3-2025-PQ", &pq));
+                EXPECT_OK(s2n_test_security_policies_compatible(pq, "20250721", mldsa87_chain_and_key));
+
+                const struct s2n_security_policy *pq_kx = NULL;
+                EXPECT_SUCCESS(s2n_find_security_policy_from_version("CloudFront-Upstream-TLS-1-3-2025-PQ-KX", &pq_kx));
+                EXPECT_ERROR_WITH_ERRNO(s2n_test_security_policies_compatible(pq_kx, "20250721", mldsa87_chain_and_key),
+                        S2N_ERR_INVALID_SIGNATURE_SCHEME);
+                EXPECT_OK(s2n_test_security_policies_compatible(pq_kx, "20250721", ecdsa_chain_and_key));
+            }
         };
     };
 
@@ -1107,6 +1125,7 @@ int main(int argc, char **argv)
             const struct s2n_security_policy *versioned_policies[] = {
                 &security_policy_20240417,
                 &security_policy_20240503,
+                &security_policy_20251014,
             };
 
             DEFER_CLEANUP(struct s2n_test_cert_chain_list cert_chains = { 0 },
@@ -1146,13 +1165,16 @@ int main(int argc, char **argv)
                 &security_policy_20241001,
                 &security_policy_20250512,
                 &security_policy_20250721,
+                &security_policy_20251014,
             };
 
             DEFER_CLEANUP(struct s2n_test_cert_chain_list cert_chains = { 0 },
                     s2n_test_cert_chains_free);
             EXPECT_OK(s2n_test_cert_chains_init(&cert_chains));
+            /* default_pq now aliases the "default" policy (20251014), whose
+             * signature preferences do not include ML-DSA. */
             EXPECT_OK(s2n_test_cert_chains_set_supported(&cert_chains,
-                    S2N_PKEY_TYPE_MLDSA, 2));
+                    S2N_PKEY_TYPE_MLDSA, S2N_TEST_CERT_UNSUPPORTED));
 
             EXPECT_OK(s2n_test_default_backwards_compatible("default_pq",
                     versioned_policies, s2n_array_len(versioned_policies),
@@ -1177,79 +1199,24 @@ int main(int argc, char **argv)
         };
     };
 
-    /* Test that default_pq always matches default_tls13 */
+    /* Test that default, default_pq, and default_tls13 are all aliases of the
+     * same security policy */
     {
+        const struct s2n_security_policy *default_policy = NULL;
+        EXPECT_SUCCESS(s2n_find_security_policy_from_version("default", &default_policy));
+
         const struct s2n_security_policy *default_pq = NULL;
         EXPECT_SUCCESS(s2n_find_security_policy_from_version("default_pq", &default_pq));
         EXPECT_NOT_EQUAL(default_pq->kem_preferences, &kem_preferences_null);
 
         const struct s2n_security_policy *default_tls13 = NULL;
         EXPECT_SUCCESS(s2n_find_security_policy_from_version("default_tls13", &default_tls13));
-        EXPECT_EQUAL(default_tls13->kem_preferences, &kem_preferences_null);
+        EXPECT_NOT_EQUAL(default_tls13->kem_preferences, &kem_preferences_null);
 
-        /* Except for PQ algorithms, the two policies should match */
-
-        /* Most fields can be compared directly. We just ignore kem_preferences. */
-        EXPECT_EQUAL(default_pq->minimum_protocol_version, default_tls13->minimum_protocol_version);
-        EXPECT_EQUAL(default_pq->cipher_preferences, default_tls13->cipher_preferences);
-        EXPECT_EQUAL(default_pq->ecc_preferences, default_tls13->ecc_preferences);
-        EXPECT_EQUAL(default_pq->certificate_key_preferences, default_tls13->certificate_key_preferences);
-        EXPECT_EQUAL(default_pq->certificate_preferences_apply_locally,
-                default_tls13->certificate_preferences_apply_locally);
-
-        /* The signature preferences match,
-         * EXCEPT for the added PQ algorithms, which should come first.
-         */
-        {
-            const struct s2n_signature_preferences *pq_sig_prefs = default_pq->signature_preferences;
-            const struct s2n_signature_preferences *tls13_sig_prefs = default_tls13->signature_preferences;
-
-            /* Count how many PQ sig schemes */
-            size_t pq_count = 0;
-            while (pq_count < pq_sig_prefs->count) {
-                if (pq_sig_prefs->signature_schemes[pq_count]->sig_alg
-                        == S2N_SIGNATURE_MLDSA) {
-                    pq_count++;
-                } else {
-                    break;
-                }
-            }
-            EXPECT_TRUE(pq_count > 0);
-
-            /* Compare the two preference lists, minus the PQ sig schemes */
-            EXPECT_EQUAL(pq_sig_prefs->count - pq_count, tls13_sig_prefs->count);
-            for (size_t i = 0; i < default_tls13->signature_preferences->count; i++) {
-                EXPECT_EQUAL(pq_sig_prefs->signature_schemes[i + pq_count],
-                        tls13_sig_prefs->signature_schemes[i]);
-            }
-        }
-
-        /* The certificate signature preferences match,
-         * EXCEPT for the added PQ algorithms, which should come first.
-         */
-        {
-            const struct s2n_signature_preferences *pq_sig_prefs = default_pq->certificate_signature_preferences;
-            const struct s2n_signature_preferences *tls13_sig_prefs = default_tls13->certificate_signature_preferences;
-
-            /* Count how many PQ sig schemes */
-            size_t pq_count = 0;
-            while (pq_count < pq_sig_prefs->count) {
-                if (pq_sig_prefs->signature_schemes[pq_count]->sig_alg
-                        == S2N_SIGNATURE_MLDSA) {
-                    pq_count++;
-                } else {
-                    break;
-                }
-            }
-            EXPECT_TRUE(pq_count > 0);
-
-            /* Compare the two preference lists, minus the PQ sig schemes */
-            EXPECT_EQUAL(pq_sig_prefs->count - pq_count, tls13_sig_prefs->count);
-            for (size_t i = 0; i < default_tls13->signature_preferences->count; i++) {
-                EXPECT_EQUAL(pq_sig_prefs->signature_schemes[i + pq_count],
-                        tls13_sig_prefs->signature_schemes[i]);
-            }
-        }
+        /* All three default policies now alias the same underlying policy */
+        EXPECT_EQUAL(default_pq, default_policy);
+        EXPECT_EQUAL(default_tls13, default_policy);
+        EXPECT_EQUAL(default_pq, default_tls13);
     };
 
     /* s2n_find_version_from_security_policy */
@@ -1266,11 +1233,16 @@ int main(int argc, char **argv)
             EXPECT_STRING_EQUAL(s2n_find_version_from_security_policy(policy), "20240501");
         };
 
-        /* Returns correct version for default_tls13 */
+        /* Returns correct version for default_tls13.
+         *
+         * default, default_tls13, and default_pq all alias the same underlying
+         * policy. Since "default" is the first entry in the table with that
+         * policy pointer, it is the version returned.
+         */
         {
             const struct s2n_security_policy *policy = NULL;
             EXPECT_SUCCESS(s2n_find_security_policy_from_version("default_tls13", &policy));
-            EXPECT_STRING_EQUAL(s2n_find_version_from_security_policy(policy), "default_tls13");
+            EXPECT_STRING_EQUAL(s2n_find_version_from_security_policy(policy), "default");
         };
 
         /* Returns "unknown" for a policy not in the selection table */
@@ -1298,6 +1270,88 @@ int main(int argc, char **argv)
             }
         };
     };
+
+    /* ELB TLS1.3 policies prefer ECDSA signature schemes over RSA */
+    {
+        const char prefix[] = "ELBSecurityPolicy-TLS13-";
+        for (size_t i = 0; security_policy_selection[i].version != NULL; i++) {
+            if (strncmp(security_policy_selection[i].version, prefix, sizeof(prefix) - 1) != 0) {
+                continue;
+            }
+
+            const struct s2n_security_policy *sec_policy = security_policy_selection[i].security_policy;
+            EXPECT_NOT_NULL(sec_policy);
+            EXPECT_NOT_NULL(sec_policy->signature_preferences);
+
+            bool seen_ecdsa = false;
+            for (size_t j = 0; j < sec_policy->signature_preferences->count; j++) {
+                s2n_signature_algorithm sig_alg =
+                        sec_policy->signature_preferences->signature_schemes[j]->sig_alg;
+                if (sig_alg == S2N_SIGNATURE_MLDSA) {
+                    continue;
+                }
+                if (sig_alg == S2N_SIGNATURE_ECDSA) {
+                    seen_ecdsa = true;
+                }
+                if (sig_alg == S2N_SIGNATURE_RSA || sig_alg == S2N_SIGNATURE_RSA_PSS_RSAE
+                        || sig_alg == S2N_SIGNATURE_RSA_PSS_PSS) {
+                    EXPECT_TRUE(seen_ecdsa);
+                }
+            }
+        }
+    }
+
+    /* ELB policies that negotiate TLS 1.2 or below prefer ECDHE-ECDSA cipher suites over their ECDHE-RSA twins */
+    {
+        const char prefix[] = "ELBSecurityPolicy-";
+        for (size_t i = 0; security_policy_selection[i].version != NULL; i++) {
+            const char *version = security_policy_selection[i].version;
+            if (strncmp(version, prefix, sizeof(prefix) - 1) != 0) {
+                continue;
+            }
+
+            const struct s2n_security_policy *sec_policy = security_policy_selection[i].security_policy;
+            EXPECT_NOT_NULL(sec_policy);
+            if (sec_policy->minimum_protocol_version >= S2N_TLS13) {
+                continue;
+            }
+
+            const struct s2n_cipher_preferences *cipher_preferences = sec_policy->cipher_preferences;
+            EXPECT_NOT_NULL(cipher_preferences);
+
+            int first_ecdsa = -1;
+            int first_rsa = -1;
+            for (size_t j = 0; j < cipher_preferences->count; j++) {
+                const struct s2n_cipher_suite *suite = cipher_preferences->suites[j];
+                if (suite->key_exchange_alg != &s2n_ecdhe) {
+                    continue;
+                }
+                if (first_ecdsa < 0 && suite->auth_method == S2N_AUTHENTICATION_ECDSA) {
+                    first_ecdsa = (int) j;
+                }
+                if (first_rsa < 0 && suite->auth_method == S2N_AUTHENTICATION_RSA) {
+                    first_rsa = (int) j;
+                }
+            }
+            if (first_ecdsa >= 0 && first_rsa >= 0) {
+                EXPECT_TRUE(first_ecdsa < first_rsa);
+            }
+
+            for (size_t r = 0; r < cipher_preferences->count; r++) {
+                const struct s2n_cipher_suite *rsa_suite = cipher_preferences->suites[r];
+                if (rsa_suite->key_exchange_alg != &s2n_ecdhe
+                        || rsa_suite->auth_method != S2N_AUTHENTICATION_RSA) {
+                    continue;
+                }
+                for (size_t e = r + 1; e < cipher_preferences->count; e++) {
+                    const struct s2n_cipher_suite *ecdsa_suite = cipher_preferences->suites[e];
+                    EXPECT_FALSE(ecdsa_suite->key_exchange_alg == &s2n_ecdhe
+                            && ecdsa_suite->auth_method == S2N_AUTHENTICATION_ECDSA
+                            && ecdsa_suite->all_record_algs[0] == rsa_suite->all_record_algs[0]);
+                }
+            }
+        }
+    }
 
     END_TEST();
 }

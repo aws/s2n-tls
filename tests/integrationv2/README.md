@@ -69,7 +69,7 @@ ubuntu@host:s2n_root/ $ TOX_TEST_NAME=test_happy_path make -C tests/integrationv
 
 Multiple specific tests can also be run as follows:
 ```
-ubuntu@host:s2n_root/ $ TOX_TEST_NAME="test_happy_path test_sslyze" make -C tests/integrationv2
+ubuntu@host:s2n_root/ $ TOX_TEST_NAME="test_happy_path test_npn" make -C tests/integrationv2
 ```
 
 # Writing tests

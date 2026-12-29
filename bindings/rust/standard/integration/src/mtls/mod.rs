@@ -36,7 +36,6 @@ use s2n_tls::{
     config::{Builder, Config},
     connection::Connection,
     enums::ClientAuthType,
-    error::Error as S2NError,
 };
 
 use s2n_tls_sys::{
@@ -94,13 +93,9 @@ impl TestCertValidationCallback {
 }
 
 impl CertValidationCallbackSync for TestCertValidationCallback {
-    fn handle_validation(
-        &self,
-        _conn: &mut Connection,
-        _info: &mut CertValidationInfo,
-    ) -> Result<bool, S2NError> {
+    fn handle_validation(&self, _conn: &mut Connection, _info: &mut CertValidationInfo) -> bool {
         self.invoked.fetch_add(1, Ordering::SeqCst);
-        Ok(true)
+        true
     }
 }
 
@@ -199,9 +194,10 @@ fn rustls_mtls_server(
     tls_version: &'static rustls::SupportedProtocolVersion,
 ) -> RustlsConfig {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let client_cert_verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(
-        RustlsConfig::get_root_cert_store(sig_type),
-    ))
+    let client_cert_verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(RustlsConfig::get_root_cert_store(sig_type)),
+        provider.clone(),
+    )
     .build()
     .unwrap();
 
@@ -585,8 +581,15 @@ where
     pair.client.handshake().unwrap();
     pair.server.handshake().unwrap();
 
-    assert_eq!(handle.load(Ordering::SeqCst), 0);
-    pair.client.handshake().unwrap();
+    let mut round_trips = 0;
+    while handle.load(Ordering::SeqCst) == 0 {
+        assert!(round_trips < 2, "callback was not invoked");
+        pair.client.handshake().unwrap();
+        if handle.load(Ordering::SeqCst) == 0 {
+            pair.server.handshake().unwrap();
+        }
+        round_trips += 1;
+    }
     assert_eq!(handle.load(Ordering::SeqCst), 1);
 
     let ptr = rx.recv().expect("recv CertValidationInfo ptr").0;

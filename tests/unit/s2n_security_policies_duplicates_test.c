@@ -50,10 +50,8 @@ struct s2n_policy_pair {
 static const struct s2n_policy_alias_group allowed_alias_groups[] = {
     /* Each "default" name tracks whichever dated policy is currently recommended,
      * so it shares that policy's definition. */
-    { { "default", "20251014" } },
-    { { "default_tls13", "20240503" } },
+    { { "default", "default_tls13", "default_pq", "20251014" } },
     { { "default_fips", "20251015" } },
-    { { "default_pq", "20250721" } },
 
     /* Names of the standard a dated policy implements. */
     { { "rfc9151", "cnsa_1", "20251013" } },

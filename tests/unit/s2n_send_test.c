@@ -18,6 +18,7 @@
 #include "api/s2n.h"
 #include "s2n_test.h"
 #include "testlib/s2n_testlib.h"
+#include "tls/s2n_cipher_suites.h"
 #include "tls/s2n_tls.h"
 #include "utils/s2n_random.h"
 
@@ -597,6 +598,77 @@ int main(int argc, char **argv)
 
         /* Verify output buffer */
         EXPECT_EQUAL(conn->out.blob.size, out_size[S2N_MFL_DEFAULT]);
+    };
+
+    /* Test: CBC record splitting for composite ciphers
+     *
+     * Composite ciphers are only available with some libcryptos.
+     */
+    if (s2n_aes128_sha.is_available()) {
+        uint8_t aes128_key_bytes[] = "123456789012345";
+        uint8_t mac_key_bytes[] = "server key shaserve";
+        struct s2n_blob aes128_key = { 0 };
+        EXPECT_SUCCESS(s2n_blob_init(&aes128_key, aes128_key_bytes, sizeof(aes128_key_bytes)));
+
+        const uint8_t payload_size = 100;
+        const uint16_t block_size = 16;
+        const uint16_t first_split_record_size = block_size * 2;
+        const uint16_t second_split_record_size = block_size * 8;
+        const uint16_t unsplit_record_size = block_size * 8;
+
+        const struct {
+            s2n_mode mode;
+            uint8_t protocol_version;
+            bool expect_split;
+        } test_cases[] = {
+            { .mode = S2N_CLIENT, .protocol_version = S2N_TLS10, .expect_split = true },
+            { .mode = S2N_CLIENT, .protocol_version = S2N_TLS11, .expect_split = false },
+            { .mode = S2N_CLIENT, .protocol_version = S2N_TLS12, .expect_split = false },
+            { .mode = S2N_SERVER, .protocol_version = S2N_TLS10, .expect_split = false },
+        };
+
+        for (size_t i = 0; i < s2n_array_len(test_cases); i++) {
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(test_cases[i].mode),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+
+            conn->secure->cipher_suite = &s2n_rsa_with_aes_128_cbc_sha;
+            const struct s2n_cipher *cipher = conn->secure->cipher_suite->record_alg->cipher;
+            EXPECT_EQUAL(cipher->type, S2N_COMPOSITE);
+            EXPECT_OK(cipher->set_encryption_key(&conn->secure->client_key, &aes128_key));
+            EXPECT_OK(cipher->set_encryption_key(&conn->secure->server_key, &aes128_key));
+            EXPECT_SUCCESS(cipher->io.comp.set_mac_write_key(&conn->secure->client_key, mac_key_bytes, sizeof(mac_key_bytes)));
+            EXPECT_SUCCESS(cipher->io.comp.set_mac_write_key(&conn->secure->server_key, mac_key_bytes, sizeof(mac_key_bytes)));
+            conn->client = conn->secure;
+            conn->server = conn->secure;
+            conn->actual_protocol_version = test_cases[i].protocol_version;
+
+            DEFER_CLEANUP(struct s2n_stuffer output = { 0 }, s2n_stuffer_free);
+            EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&output, 0));
+            DEFER_CLEANUP(struct s2n_stuffer input = { 0 }, s2n_stuffer_free);
+            EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&input, 0));
+            EXPECT_SUCCESS(s2n_connection_set_io_stuffers(&input, &output, conn));
+
+            s2n_blocked_status blocked = 0;
+            EXPECT_EQUAL(s2n_send(conn, large_test_data, payload_size, &blocked), payload_size);
+
+            uint16_t explicit_iv_size = (test_cases[i].protocol_version > S2N_TLS10) ? block_size : 0;
+            uint16_t first_record_size = 0;
+            EXPECT_SUCCESS(s2n_stuffer_skip_read(&output, 3));
+            EXPECT_SUCCESS(s2n_stuffer_read_uint16(&output, &first_record_size));
+            if (test_cases[i].expect_split) {
+                EXPECT_EQUAL(first_record_size, first_split_record_size);
+                EXPECT_SUCCESS(s2n_stuffer_skip_read(&output, first_record_size + 3));
+                uint16_t second_record_size = 0;
+                EXPECT_SUCCESS(s2n_stuffer_read_uint16(&output, &second_record_size));
+                EXPECT_EQUAL(second_record_size, second_split_record_size);
+                EXPECT_SUCCESS(s2n_stuffer_skip_read(&output, second_record_size));
+            } else {
+                EXPECT_EQUAL(first_record_size, unsplit_record_size + explicit_iv_size);
+                EXPECT_SUCCESS(s2n_stuffer_skip_read(&output, first_record_size));
+            }
+            EXPECT_EQUAL(s2n_stuffer_data_available(&output), 0);
+        }
     };
 
     /* Test: s2n_sendv_with_offset_total_size */
