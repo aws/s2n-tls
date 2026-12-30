@@ -69,7 +69,7 @@ We’ve listed the distributions and platforms under two tiers: Tier 1 platforms
 
 **Work in Progress
 
-*Windows is supported through the MSYS2 environment with a MinGW toolchain (`UCRT64`, `MINGW64`, and `CLANG64`). The MSVC toolchain is not supported. On Windows, AWS-LC is the only supported libcrypto. Some POSIX-specific features (such as kTLS) are not available on Windows. See the [build documentation](docs/BUILD.md) for details.
+*Windows is supported through the MSYS2 environment with a MinGW toolchain (`UCRT64` and `CLANG64`). The MSVC toolchain is not supported. On Windows, AWS-LC is the only supported libcrypto. Some POSIX-specific features (such as kTLS) are not available on Windows. See the [build documentation](docs/BUILD.md) for details.
 
 ### Tier 2
 
