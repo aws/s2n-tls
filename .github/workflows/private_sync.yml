@@ -36,8 +36,8 @@ jobs:
       - name: Push cbmc
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: git push --force https://github.com/awslabs/private-s2n-cbmc.git HEAD:master
+        run: git push --tags --force https://github.com/awslabs/private-s2n-cbmc.git HEAD:master
       - name: Push fuzz
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: git push --force https://github.com/awslabs/private-s2n-fuzz.git HEAD:master
+        run: git push --tags --force https://github.com/awslabs/private-s2n-fuzz.git HEAD:master
