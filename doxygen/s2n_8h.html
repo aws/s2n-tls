@@ -31,7 +31,7 @@ mermaid.initialize({ startOnLoad: true, theme: theme });
  <tr id="projectrow">
   <td id="projectlogo"><img alt="Logo" src="s2n-logo-github.svg"/></td>
   <td id="projectalign">
-   <div id="projectname">AWS s2n-tls<span id="projectnumber">&#160;v1.7.17-1104cc6d</span>
+   <div id="projectname">AWS s2n-tls<span id="projectnumber">&#160;v1.7.17-c1006d1e</span>
    </div>
    <div id="projectbrief">s2n-tls is a C99 implementation of the TLS/SSL protocols that is designed to be simple, small, fast, and with security as a priority.</div>
   </td>
@@ -450,6 +450,7 @@ Functions</h2></td></tr>
 <tr class="memitem:aa6dbfb5892b7cc52a759422ab478a77c" id="r_aa6dbfb5892b7cc52a759422ab478a77c"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#aa6dbfb5892b7cc52a759422ab478a77c">s2n_connection_get_client_auth_type</a> (struct s2n_connection *conn, <a class="el" href="#a8757c094681bb8151329c8dc067106b8">s2n_cert_auth_type</a> *client_auth_type)</td></tr>
 <tr class="memitem:ad2985adfcaa565bf3cf35edb4ae4f854" id="r_ad2985adfcaa565bf3cf35edb4ae4f854"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#ad2985adfcaa565bf3cf35edb4ae4f854">s2n_connection_set_client_auth_type</a> (struct s2n_connection *conn, <a class="el" href="#a8757c094681bb8151329c8dc067106b8">s2n_cert_auth_type</a> client_auth_type)</td></tr>
 <tr class="memitem:a5f2758d2962e1ad05b369452d5a6a674" id="r_a5f2758d2962e1ad05b369452d5a6a674"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#a5f2758d2962e1ad05b369452d5a6a674">s2n_connection_get_client_cert_chain</a> (struct s2n_connection *conn, uint8_t **der_cert_chain_out, uint32_t *cert_chain_len)</td></tr>
+<tr class="memitem:af83f1ebd1e0f70f29bec398d2015fd31" id="r_af83f1ebd1e0f70f29bec398d2015fd31"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#af83f1ebd1e0f70f29bec398d2015fd31">s2n_connection_get_unverified_peer_cert_chain</a> (const struct s2n_connection *conn, struct s2n_cert_chain_and_key *cert_chain_and_key)</td></tr>
 <tr class="memitem:a4fbabcd7bc5673315db4c4570d451d02" id="r_a4fbabcd7bc5673315db4c4570d451d02"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#a4fbabcd7bc5673315db4c4570d451d02">s2n_config_set_initial_ticket_count</a> (struct s2n_config *config, uint8_t num)</td></tr>
 <tr class="memitem:a0c9e5abc313209df9dea126fb44f750a" id="r_a0c9e5abc313209df9dea126fb44f750a"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#a0c9e5abc313209df9dea126fb44f750a">s2n_connection_add_new_tickets_to_send</a> (struct s2n_connection *conn, uint8_t num)</td></tr>
 <tr class="memitem:a56a28dbd00b5ac7941f6620241bad9ba" id="r_a56a28dbd00b5ac7941f6620241bad9ba"><td class="memItemLeft"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int&#160;</td><td class="memItemRight"><a class="el" href="#a56a28dbd00b5ac7941f6620241bad9ba">s2n_connection_get_tickets_sent</a> (struct s2n_connection *conn, uint16_t *num)</td></tr>
@@ -8063,6 +8064,48 @@ Safety</h1>
   <table class="params">
     <tr><td class="paramname">conn</td><td>A pointer to the connection object. </td></tr>
     <tr><td class="paramname">num</td><td>The number of additional session tickets sent. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>S2N_SUCCESS on success. S2N_FAILURE on failure </dd></dl>
+
+</div>
+</div>
+<a id="af83f1ebd1e0f70f29bec398d2015fd31" name="af83f1ebd1e0f70f29bec398d2015fd31"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af83f1ebd1e0f70f29bec398d2015fd31">&#9670;&#160;</a></span>s2n_connection_get_unverified_peer_cert_chain()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#af1c2b8586154a9094d6978137ef001ac">S2N_API</a> int s2n_connection_get_unverified_peer_cert_chain </td>
+          <td>(</td>
+          <td class="paramtype">const struct s2n_connection *</td>          <td class="paramname"><span class="paramname"><em>conn</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">struct s2n_cert_chain_and_key *</td>          <td class="paramname"><span class="paramname"><em>cert_chain_and_key</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel extern">extern</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>Returns the unverified peer certificate chain as a <span class="tt">s2n_cert_chain_and_key</span> opaque object.</p>
+<p>Unlike <span class="tt"><a class="el" href="#aea94d670ca52905adad56cb3e2ef187b">s2n_connection_get_peer_cert_chain</a></span>, this function does not require that certificate validation has completed successfully. It can be called even after a failed handshake to inspect the peer's certificate chain for diagnostic or logging purposes.</p>
+<p>The chain holds the certificates s2n-tls parsed from the peer's Certificate message, in the order the peer sent them, and does not add a root CA the peer omitted. It stops before the first certificate that failed to parse or failed the security policy's certificate preferences, and holds at most the configured maximum chain depth. This function fails if no certificate was parsed, which includes a Certificate message received while the trust store was empty.</p>
+<p>The <span class="tt">s2n_cert_chain_and_key</span> parameter must be allocated by the caller using the <span class="tt"><a class="el" href="#a3ba831685480db5b9be2ff1c4070008c">s2n_cert_chain_and_key_new</a></span> API prior to this function call and must be empty. To free the memory associated with the <span class="tt">s2n_cert_chain_and_key</span> object use the <span class="tt"><a class="el" href="#a7bfe337472559cc966e735604bc8090b">s2n_cert_chain_and_key_free</a></span> API.</p>
+<dl class="section warning"><dt>Warning</dt><dd>The certificate chain returned by this function has NOT been validated. Callers must not trust any information in the certificates without performing their own validation.</dd></dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">conn</td><td>A pointer to the s2n_connection object being read. </td></tr>
+    <tr><td class="paramname">cert_chain_and_key</td><td>The returned unverified peer certificate chain retrieved from the s2n connection. </td></tr>
   </table>
   </dd>
 </dl>

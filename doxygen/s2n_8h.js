@@ -235,6 +235,7 @@ var s2n_8h =
     [ "s2n_connection_get_session_ticket_lifetime_hint", "s2n_8h.html#a8a8f58e34e1fc8eb35f7ac8fe55123a5", null ],
     [ "s2n_connection_get_signature_scheme", "s2n_8h.html#af42c827e46b894c9cbf5ed309852526f", null ],
     [ "s2n_connection_get_tickets_sent", "s2n_8h.html#a56a28dbd00b5ac7941f6620241bad9ba", null ],
+    [ "s2n_connection_get_unverified_peer_cert_chain", "s2n_8h.html#af83f1ebd1e0f70f29bec398d2015fd31", null ],
     [ "s2n_connection_get_wire_bytes_in", "s2n_8h.html#a3815d469b844d5eb192a04998bd12944", null ],
     [ "s2n_connection_get_wire_bytes_out", "s2n_8h.html#a134ca7e01d14f709750ef420440b238b", null ],
     [ "s2n_connection_get_write_fd", "s2n_8h.html#a91b65b19decd099dfe580306c04cb210", null ],
