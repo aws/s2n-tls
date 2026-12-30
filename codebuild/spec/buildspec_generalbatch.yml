@@ -112,6 +112,16 @@ batch:
           COMPILER: 'clang-18'
           S2N_LIBCRYPTO: 'awslc'
       identifier: s2nUnitAwslcClang18
+    # AWS-LC-FIPS 4 (fips-2025-09-12-lts) lags AWS-LC main and lacks some of its APIs.
+    - buildspec: codebuild/spec/buildspec_ubuntu_cmake.yml
+      env:
+        compute-type: BUILD_GENERAL1_MEDIUM
+        image: 024603541914.dkr.ecr.us-west-2.amazonaws.com/docker:ubuntu24
+        privileged-mode: true
+        variables:
+          COMPILER: 'clang-18'
+          S2N_LIBCRYPTO: 'awslc-fips-2025'
+      identifier: s2nUnitAwslcFips2025Clang18
     - buildspec: codebuild/spec/buildspec_amazonlinux.yml
       env:
         compute-type: BUILD_GENERAL1_LARGE
