@@ -21,8 +21,8 @@
     #include "testlib/s2n_ktls_test_utils.h"
 
 S2N_RESULT s2n_ktls_set_control_data(struct msghdr *msg, char *buf, size_t buf_size,
-        int cmsg_type, uint8_t record_type);
-S2N_RESULT s2n_ktls_get_control_data(struct msghdr *msg, int cmsg_type, uint8_t *record_type);
+        int cmsg_type, s2n_record_type record_type);
+S2N_RESULT s2n_ktls_get_control_data(struct msghdr *msg, int cmsg_type, s2n_record_type *record_type);
 
 /* Since it is possible to read partial data, we need a way to update the length
  * of the previous record for the mock stuffer IO implementation. */
@@ -56,7 +56,7 @@ ssize_t s2n_test_ktls_sendmsg_io_stuffer(void *io_context, const struct msghdr *
     struct s2n_stuffer *data_buffer = &io_ctx->data_buffer;
     io_ctx->sendmsg_invoked_count++;
 
-    uint8_t record_type = 0;
+    s2n_record_type record_type = 0;
     struct msghdr msg_to_parse = *msg;
     POSIX_GUARD_RESULT(s2n_ktls_get_control_data(&msg_to_parse, S2N_TLS_SET_RECORD_TYPE, &record_type));
 
@@ -224,7 +224,8 @@ S2N_RESULT s2n_test_validate_data(struct s2n_test_ktls_io_stuffer *ktls_io,
 }
 
 S2N_RESULT s2n_test_validate_ancillary(struct s2n_test_ktls_io_stuffer *ktls_io,
-        uint8_t expected_record_type, uint16_t expected_len)
+        /* NOLINTNEXTLINE(bugprone-easily-swappable-parameters) */
+        s2n_record_type expected_record_type, uint16_t expected_len)
 {
     RESULT_ENSURE_REF(ktls_io);
 

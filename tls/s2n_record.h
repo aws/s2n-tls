@@ -19,6 +19,7 @@
 
 #include "crypto/s2n_hmac.h"
 #include "stuffer/s2n_stuffer.h"
+#include "tls/s2n_tls_parameters.h"
 
 #define S2N_TLS_CONTENT_TYPE_LENGTH 1
 
@@ -95,13 +96,13 @@ struct s2n_record_header {
 S2N_RESULT s2n_record_max_write_size(struct s2n_connection *conn, uint16_t max_fragment_size, uint16_t *max_record_size);
 S2N_RESULT s2n_record_max_write_payload_size(struct s2n_connection *conn, uint16_t *max_fragment_size);
 S2N_RESULT s2n_record_min_write_payload_size(struct s2n_connection *conn, uint16_t *payload_size);
-S2N_RESULT s2n_record_write(struct s2n_connection *conn, uint8_t content_type, struct s2n_blob *in);
-int s2n_record_writev(struct s2n_connection *conn, uint8_t content_type, const struct iovec *in, int in_count, size_t offs, size_t to_write);
+S2N_RESULT s2n_record_write(struct s2n_connection *conn, s2n_record_type content_type, struct s2n_blob *in);
+int s2n_record_writev(struct s2n_connection *conn, s2n_record_type content_type, const struct iovec *in, int in_count, size_t offs, size_t to_write);
 int s2n_record_parse(struct s2n_connection *conn);
 int s2n_record_header_parse(struct s2n_connection *conn, struct s2n_record_header *header);
-int s2n_tls13_parse_record_type(struct s2n_stuffer *stuffer, uint8_t *record_type);
-int s2n_sslv2_record_header_parse(struct s2n_connection *conn, uint8_t *record_type, uint8_t *client_protocol_version, uint16_t *fragment_length);
+int s2n_tls13_parse_record_type(struct s2n_stuffer *stuffer, s2n_record_type *record_type);
+int s2n_sslv2_record_header_parse(struct s2n_connection *conn, s2n_record_type *record_type, uint8_t *client_protocol_version, uint16_t *fragment_length);
 int s2n_verify_cbc(struct s2n_connection *conn, struct s2n_hmac_state *hmac, struct s2n_blob *decrypted);
-S2N_RESULT s2n_aead_aad_init(const struct s2n_connection *conn, uint8_t *sequence_number, uint8_t content_type, uint16_t record_length, struct s2n_blob *ad);
+S2N_RESULT s2n_aead_aad_init(const struct s2n_connection *conn, uint8_t *sequence_number, s2n_record_type content_type, uint16_t record_length, struct s2n_blob *ad);
 S2N_RESULT s2n_tls13_aead_aad_init(struct s2n_record_header *header, struct s2n_blob *ad);
 S2N_RESULT s2n_record_wipe(struct s2n_connection *conn);

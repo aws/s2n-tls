@@ -61,7 +61,7 @@ static int s2n_setup_handler_to_expect(message_type_t expected, uint8_t directio
     return 0;
 }
 
-static int s2n_test_write_header(struct s2n_stuffer *output, uint8_t record_type, uint8_t message_type)
+static int s2n_test_write_header(struct s2n_stuffer *output, s2n_record_type record_type, uint8_t message_type)
 {
     POSIX_GUARD(s2n_stuffer_write_uint8(output, record_type));
 

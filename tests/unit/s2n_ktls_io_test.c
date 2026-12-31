@@ -26,8 +26,8 @@
 #define S2N_TEST_MSG_IOVLEN 5
 
 S2N_RESULT s2n_ktls_set_control_data(struct msghdr *msg, char *buf, size_t buf_size,
-        int cmsg_type, uint8_t record_type);
-S2N_RESULT s2n_ktls_get_control_data(struct msghdr *msg, int cmsg_type, uint8_t *record_type);
+        int cmsg_type, s2n_record_type record_type);
+S2N_RESULT s2n_ktls_get_control_data(struct msghdr *msg, int cmsg_type, s2n_record_type *record_type);
 
 /* Mock implementation used for validating failure behavior */
 struct s2n_test_ktls_io_fail_ctx {
@@ -116,7 +116,7 @@ int main(int argc, char **argv)
             EXPECT_ERROR_WITH_ERRNO(s2n_ktls_set_control_data(&msg, buf, 0, 0, 0),
                     S2N_ERR_NULL);
 
-            uint8_t record_type = 0;
+            s2n_record_type record_type = 0;
             EXPECT_ERROR_WITH_ERRNO(s2n_ktls_get_control_data(NULL, 0, &record_type),
                     S2N_ERR_NULL);
             EXPECT_ERROR_WITH_ERRNO(s2n_ktls_get_control_data(&msg, 0, NULL),
@@ -131,7 +131,7 @@ int main(int argc, char **argv)
             char buf[100] = { 0 };
             EXPECT_OK(s2n_ktls_set_control_data(&msg, buf, sizeof(buf), cmsg_type, set_record_type));
 
-            uint8_t get_record_type = 0;
+            s2n_record_type get_record_type = 0;
             EXPECT_OK(s2n_ktls_get_control_data(&msg, cmsg_type, &get_record_type));
 
             EXPECT_EQUAL(set_record_type, get_record_type);
@@ -146,7 +146,7 @@ int main(int argc, char **argv)
             EXPECT_OK(s2n_ktls_set_control_data(&msg, buf, sizeof(buf), cmsg_type, set_record_type));
 
             const int bad_cmsg_type = 99;
-            uint8_t get_record_type = 0;
+            s2n_record_type get_record_type = 0;
             EXPECT_ERROR_WITH_ERRNO(s2n_ktls_get_control_data(&msg, bad_cmsg_type, &get_record_type),
                     S2N_ERR_KTLS_BAD_CMSG);
         };
@@ -351,7 +351,7 @@ int main(int argc, char **argv)
             struct s2n_test_ktls_io_stuffer ctx = { 0 };
             uint8_t recv_buf[S2N_TLS_MAXIMUM_FRAGMENT_LENGTH] = { 0 };
             s2n_blocked_status blocked = S2N_NOT_BLOCKED;
-            uint8_t recv_record_type = 0;
+            s2n_record_type recv_record_type = 0;
             size_t bytes_read = 0;
 
             EXPECT_ERROR_WITH_ERRNO(
@@ -394,7 +394,7 @@ int main(int argc, char **argv)
             EXPECT_EQUAL(bytes_written, S2N_TEST_TO_SEND);
 
             uint8_t recv_buf[S2N_TLS_MAXIMUM_FRAGMENT_LENGTH] = { 0 };
-            uint8_t recv_record_type = 0;
+            s2n_record_type recv_record_type = 0;
             size_t bytes_read = 0;
             EXPECT_OK(s2n_ktls_recvmsg(client->recv_io_context, &recv_record_type,
                     recv_buf, S2N_TEST_TO_SEND, &blocked, &bytes_read));
@@ -418,7 +418,7 @@ int main(int argc, char **argv)
             uint8_t recv_buf[S2N_TLS_MAXIMUM_FRAGMENT_LENGTH] = { 0 };
             s2n_blocked_status blocked = S2N_NOT_BLOCKED;
             size_t blocked_invoked_count = 5;
-            uint8_t recv_record_type = 0;
+            s2n_record_type recv_record_type = 0;
             size_t bytes_read = 0;
             /* recv should block since there is no data */
             for (size_t i = 0; i < blocked_invoked_count; i++) {
@@ -463,7 +463,7 @@ int main(int argc, char **argv)
 
             uint8_t recv_buf[S2N_TLS_MAXIMUM_FRAGMENT_LENGTH] = { 0 };
             s2n_blocked_status blocked = S2N_NOT_BLOCKED;
-            uint8_t recv_record_type = 0;
+            s2n_record_type recv_record_type = 0;
             size_t bytes_read = 0;
 
             io_ctx.errno_code = EWOULDBLOCK;
@@ -495,7 +495,7 @@ int main(int argc, char **argv)
 
             uint8_t recv_buf[S2N_TLS_MAXIMUM_FRAGMENT_LENGTH] = { 0 };
             s2n_blocked_status blocked = S2N_NOT_BLOCKED;
-            uint8_t recv_record_type = 0;
+            s2n_record_type recv_record_type = 0;
             size_t bytes_read = 0;
             EXPECT_ERROR_WITH_ERRNO(
                     s2n_ktls_recvmsg(client->recv_io_context, &recv_record_type,
@@ -516,7 +516,7 @@ int main(int argc, char **argv)
 
             uint8_t recv_buf[S2N_TLS_MAXIMUM_FRAGMENT_LENGTH] = { 0 };
             s2n_blocked_status blocked = S2N_NOT_BLOCKED;
-            uint8_t recv_record_type = 0;
+            s2n_record_type recv_record_type = 0;
             size_t bytes_read = 0;
             EXPECT_ERROR_WITH_ERRNO(
                     s2n_ktls_recvmsg(client->recv_io_context, &recv_record_type,
@@ -548,7 +548,7 @@ int main(int argc, char **argv)
             EXPECT_EQUAL(bytes_written, S2N_TEST_TO_SEND);
 
             uint8_t recv_buf[S2N_TLS_MAXIMUM_FRAGMENT_LENGTH] = { 0 };
-            uint8_t recv_record_type = 0;
+            s2n_record_type recv_record_type = 0;
             size_t bytes_read = 0;
             EXPECT_ERROR_WITH_ERRNO(
                     s2n_ktls_recvmsg(client->recv_io_context, &recv_record_type,
@@ -1092,7 +1092,7 @@ int main(int argc, char **argv)
             DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER),
                     s2n_connection_ptr_free);
             EXPECT_NOT_NULL(conn);
-            uint8_t record_type = 0;
+            s2n_record_type record_type = 0;
             EXPECT_FAILURE_WITH_ERRNO(s2n_ktls_read_full_record(NULL, &record_type),
                     S2N_ERR_NULL);
             EXPECT_FAILURE_WITH_ERRNO(s2n_ktls_read_full_record(conn, NULL),
@@ -1114,7 +1114,7 @@ int main(int argc, char **argv)
             EXPECT_OK(s2n_ktls_sendmsg(ctx, TLS_ALERT, &test_iovec, 1, &blocked, &written));
             EXPECT_EQUAL(written, sizeof(test_data));
 
-            uint8_t record_type = 0;
+            s2n_record_type record_type = 0;
             EXPECT_SUCCESS(s2n_ktls_read_full_record(conn, &record_type));
             EXPECT_EQUAL(record_type, TLS_ALERT);
 
@@ -1146,7 +1146,7 @@ int main(int argc, char **argv)
             EXPECT_OK(s2n_ktls_sendmsg(ctx, TLS_ALERT, &small_test_iovec, 1, &blocked, &written));
             EXPECT_EQUAL(written, small_frag_len);
 
-            uint8_t record_type = 0;
+            s2n_record_type record_type = 0;
             EXPECT_SUCCESS(s2n_ktls_read_full_record(conn, &record_type));
             EXPECT_EQUAL(record_type, TLS_ALERT);
 
@@ -1186,7 +1186,7 @@ int main(int argc, char **argv)
             EXPECT_OK(s2n_ktls_sendmsg(ctx, TLS_ALERT, &offset_iovec, 1, &blocked, &written));
             EXPECT_EQUAL(written, offset_iovec.iov_len);
 
-            uint8_t record_type = 0;
+            s2n_record_type record_type = 0;
             uint8_t *read = NULL;
 
             /* Verify that our first read returns conn->in, not the new record */
@@ -1228,7 +1228,7 @@ int main(int argc, char **argv)
                 EXPECT_OK(s2n_ktls_sendmsg(ctx, TLS_ALERT, &small_test_iovec, 1, &blocked, &written));
                 EXPECT_EQUAL(written, small_frag_len);
 
-                uint8_t record_type = 0;
+                s2n_record_type record_type = 0;
                 EXPECT_SUCCESS(s2n_ktls_read_full_record(conn, &record_type));
                 EXPECT_EQUAL(record_type, TLS_ALERT);
                 EXPECT_EQUAL(s2n_stuffer_data_available(&conn->in), written);

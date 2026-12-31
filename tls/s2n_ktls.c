@@ -46,13 +46,13 @@ ssize_t s2n_ktls_sendv_with_offset(struct s2n_connection *conn, const struct iov
     POSIX_BAIL(S2N_ERR_KTLS_UNSUPPORTED_PLATFORM);
 }
 
-int s2n_ktls_record_writev(struct s2n_connection *conn, uint8_t content_type,
+int s2n_ktls_record_writev(struct s2n_connection *conn, s2n_record_type content_type,
         const struct iovec *in, int in_count, size_t offs, size_t to_write)
 {
     POSIX_BAIL(S2N_ERR_KTLS_UNSUPPORTED_PLATFORM);
 }
 
-int s2n_ktls_read_full_record(struct s2n_connection *conn, uint8_t *record_type)
+int s2n_ktls_read_full_record(struct s2n_connection *conn, s2n_record_type *record_type)
 {
     POSIX_BAIL(S2N_ERR_KTLS_UNSUPPORTED_PLATFORM);
 }

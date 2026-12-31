@@ -115,7 +115,8 @@ int main(int argc, char *argv[])
             EXPECT_SUCCESS(s2n_stuffer_write_bytes(&conn->header_in,
                     test_cases[i].bytes, sizeof(test_cases[i].bytes)));
 
-            uint8_t type = 0, version = 0;
+            s2n_record_type type = 0;
+            uint8_t version = 0;
             uint16_t length = 0;
             EXPECT_SUCCESS(s2n_sslv2_record_header_parse(conn, &type, &version, &length));
             EXPECT_EQUAL(test_cases[i].type, type);
@@ -140,7 +141,8 @@ int main(int argc, char *argv[])
             EXPECT_SUCCESS(s2n_stuffer_skip_write(&conn->header_in, S2N_TLS_RECORD_HEADER_LENGTH));
             conn->header_in_data[0] = S2N_TLS_SSLV2_HEADER_FLAG;
 
-            uint8_t type = 0, version = 0;
+            s2n_record_type type = 0;
+            uint8_t version = 0;
             uint16_t length = 0;
 
             conn->header_in_data[1] = SSLV2_MIN_SIZE - 1;

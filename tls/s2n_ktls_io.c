@@ -99,8 +99,9 @@ static ssize_t s2n_ktls_default_sendmsg(void *io_context, const struct msghdr *m
     return sendmsg(fd, msg, 0);
 }
 
+/* NOLINTNEXTLINE(bugprone-easily-swappable-parameters) */
 S2N_RESULT s2n_ktls_set_control_data(struct msghdr *msg, char *buf, size_t buf_size,
-        int cmsg_type, uint8_t record_type)
+        int cmsg_type, s2n_record_type record_type)
 {
     RESULT_ENSURE_REF(msg);
     RESULT_ENSURE_REF(buf);
@@ -131,7 +132,7 @@ S2N_RESULT s2n_ktls_set_control_data(struct msghdr *msg, char *buf, size_t buf_s
     hdr->cmsg_len = CMSG_LEN(S2N_KTLS_RECORD_TYPE_SIZE);
     hdr->cmsg_level = S2N_SOL_TLS;
     hdr->cmsg_type = cmsg_type;
-    *CMSG_DATA(hdr) = record_type;
+    *CMSG_DATA(hdr) = (uint8_t) record_type;
 
     /*
      * https://man7.org/linux/man-pages/man3/cmsg.3.html
@@ -153,7 +154,7 @@ S2N_RESULT s2n_ktls_set_control_data(struct msghdr *msg, char *buf, size_t buf_s
  * the socket to receive additional control messages. In the event s2n-tls
  * can not retrieve the record_type, it is safer to drop the record.
  */
-S2N_RESULT s2n_ktls_get_control_data(struct msghdr *msg, int cmsg_type, uint8_t *record_type)
+S2N_RESULT s2n_ktls_get_control_data(struct msghdr *msg, int cmsg_type, s2n_record_type *record_type)
 {
     RESULT_ENSURE_REF(msg);
     RESULT_ENSURE_REF(record_type);
@@ -195,7 +196,7 @@ S2N_RESULT s2n_ktls_get_control_data(struct msghdr *msg, int cmsg_type, uint8_t 
     return S2N_RESULT_OK;
 }
 
-S2N_RESULT s2n_ktls_sendmsg(void *io_context, uint8_t record_type, const struct iovec *msg_iov,
+S2N_RESULT s2n_ktls_sendmsg(void *io_context, s2n_record_type record_type, const struct iovec *msg_iov,
         size_t msg_iovlen, s2n_blocked_status *blocked, size_t *bytes_written)
 {
     RESULT_ENSURE_REF(bytes_written);
@@ -226,7 +227,7 @@ S2N_RESULT s2n_ktls_sendmsg(void *io_context, uint8_t record_type, const struct 
     return S2N_RESULT_OK;
 }
 
-S2N_RESULT s2n_ktls_recvmsg(void *io_context, uint8_t *record_type, uint8_t *buf,
+S2N_RESULT s2n_ktls_recvmsg(void *io_context, s2n_record_type *record_type, uint8_t *buf,
         size_t buf_len, s2n_blocked_status *blocked, size_t *bytes_read)
 {
     RESULT_ENSURE_REF(record_type);
@@ -378,7 +379,7 @@ int s2n_ktls_send_cb(void *io_context, const uint8_t *buf, uint32_t len)
     /* For now, all control records are assumed to be alerts.
      * We can set the record_type on the io_context in the future.
      */
-    const uint8_t record_type = TLS_ALERT;
+    const s2n_record_type record_type = TLS_ALERT;
 
     const struct iovec iov = {
         .iov_base = (void *) (uintptr_t) buf,
@@ -394,7 +395,7 @@ int s2n_ktls_send_cb(void *io_context, const uint8_t *buf, uint32_t len)
     return bytes_written;
 }
 
-int s2n_ktls_record_writev(struct s2n_connection *conn, uint8_t content_type,
+int s2n_ktls_record_writev(struct s2n_connection *conn, s2n_record_type content_type,
         const struct iovec *in, int in_count, size_t offs, size_t to_write)
 {
     POSIX_ENSURE_REF(conn);
@@ -459,7 +460,7 @@ int s2n_sendfile(struct s2n_connection *conn, int in_fd, off_t offset, size_t co
  * > - one non-DATA record
  * > https://nvd.nist.gov/vuln/detail/CVE-2025-39682
  */
-int s2n_ktls_read_full_record(struct s2n_connection *conn, uint8_t *record_type)
+int s2n_ktls_read_full_record(struct s2n_connection *conn, s2n_record_type *record_type)
 {
     POSIX_ENSURE_REF(conn);
     POSIX_ENSURE_REF(record_type);
