@@ -277,6 +277,10 @@ int main(int argc, char **argv)
         EXPECT_TRUE(IS_RESUMPTION_HANDSHAKE(server_conn));
         EXPECT_TRUE(IS_RESUMPTION_HANDSHAKE(client_conn));
 
+        /* No server signature is sent during an abbreviated handshake */
+        EXPECT_EQUAL(server_conn->handshake_params.server_cert_sig_scheme, &s2n_null_sig_scheme);
+        EXPECT_EQUAL(client_conn->handshake_params.server_cert_sig_scheme, &s2n_null_sig_scheme);
+
         /* Verify data transfer works */
         EXPECT_EQUAL(s2n_send(client_conn, TEST_MSG, sizeof(TEST_MSG), &blocked), sizeof(TEST_MSG));
         char buffer[256] = { 0 };
