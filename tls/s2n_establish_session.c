@@ -19,6 +19,7 @@
 #include "error/s2n_errno.h"
 #include "stuffer/s2n_stuffer.h"
 #include "tls/s2n_connection.h"
+#include "tls/s2n_signature_scheme.h"
 #include "tls/s2n_tls.h"
 #include "utils/s2n_array.h"
 
@@ -36,6 +37,12 @@ int s2n_establish_session(struct s2n_connection *conn)
 
     POSIX_GUARD_RESULT(s2n_early_data_accept_or_reject(conn));
     POSIX_GUARD(s2n_conn_set_handshake_type(conn));
+
+    /* The signature scheme is chosen before we know whether the session can be resumed.
+     * Before TLS1.3, the server does not send a signature when resuming a session. */
+    if (conn->actual_protocol_version < S2N_TLS13 && s2n_connection_is_session_resumed(conn)) {
+        conn->handshake_params.server_cert_sig_scheme = &s2n_null_sig_scheme;
+    }
 
     if (!conn->client_hello.sslv2) {
         /* We've selected the parameters for the handshake, update the required hashes for this connection */

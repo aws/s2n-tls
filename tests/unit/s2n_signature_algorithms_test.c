@@ -1694,6 +1694,68 @@ int main(int argc, char **argv)
         EXPECT_EQUAL(client->handshake_params.client_cert_sig_scheme, &s2n_rsa_pkcs1_sha256);
     };
 
+    /* Self-Talk test: no server signature scheme is reported for TLS1.2 session resumption */
+    {
+        DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config);
+        EXPECT_SUCCESS(s2n_config_set_unsafe_for_testing(config));
+        EXPECT_SUCCESS(s2n_config_add_cert_chain_and_key_to_store(config, rsa_cert_chain));
+        EXPECT_SUCCESS(s2n_config_set_cipher_preferences(config, "20240502"));
+        EXPECT_OK(s2n_resumption_test_ticket_key_setup(config));
+
+        uint8_t session[S2N_TLS12_SESSION_SIZE] = { 0 };
+
+        /* Full handshake: both the server and client report the server signature scheme */
+        {
+            DEFER_CLEANUP(struct s2n_connection *client = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_SUCCESS(s2n_connection_set_config(client, config));
+
+            DEFER_CLEANUP(struct s2n_connection *server = s2n_connection_new(S2N_SERVER),
+                    s2n_connection_ptr_free);
+            EXPECT_SUCCESS(s2n_connection_set_config(server, config));
+
+            DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+            EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+            EXPECT_OK(s2n_connections_set_io_stuffer_pair(client, server, &io_pair));
+            EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server, client));
+
+            EXPECT_EQUAL(server->actual_protocol_version, S2N_TLS12);
+            EXPECT_FALSE(s2n_connection_is_session_resumed(server));
+            EXPECT_NOT_EQUAL(server->handshake_params.server_cert_sig_scheme, &s2n_null_sig_scheme);
+            EXPECT_EQUAL(server->handshake_params.server_cert_sig_scheme,
+                    client->handshake_params.server_cert_sig_scheme);
+
+            EXPECT_TRUE(s2n_connection_get_session(client, session, sizeof(session)) > 0);
+        };
+
+        /* Resumption: neither the server nor client report a server signature scheme */
+        {
+            DEFER_CLEANUP(struct s2n_connection *client = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_SUCCESS(s2n_connection_set_config(client, config));
+            EXPECT_SUCCESS(s2n_connection_set_session(client, session, sizeof(session)));
+
+            DEFER_CLEANUP(struct s2n_connection *server = s2n_connection_new(S2N_SERVER),
+                    s2n_connection_ptr_free);
+            EXPECT_SUCCESS(s2n_connection_set_config(server, config));
+
+            DEFER_CLEANUP(struct s2n_test_io_stuffer_pair io_pair = { 0 }, s2n_io_stuffer_pair_free);
+            EXPECT_OK(s2n_io_stuffer_pair_init(&io_pair));
+            EXPECT_OK(s2n_connections_set_io_stuffer_pair(client, server, &io_pair));
+            EXPECT_SUCCESS(s2n_negotiate_test_server_and_client(server, client));
+
+            EXPECT_EQUAL(server->actual_protocol_version, S2N_TLS12);
+            EXPECT_TRUE(s2n_connection_is_session_resumed(server));
+
+            const char *scheme_name = NULL;
+            EXPECT_SUCCESS(s2n_connection_get_signature_scheme(server, &scheme_name));
+            EXPECT_STRING_EQUAL(scheme_name, "none");
+            EXPECT_SUCCESS(s2n_connection_get_signature_scheme(client, &scheme_name));
+            EXPECT_STRING_EQUAL(scheme_name, "none");
+        };
+    };
+
     END_TEST();
 
     return 0;
