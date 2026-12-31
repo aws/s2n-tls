@@ -3,30 +3,41 @@ on:
   push:
     branches:
       - main
+  # Restricted to main by the GH environment
+  workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     # This should only run in one place.
     if: contains(github.repository, 'aws/s2n-tls')
     runs-on: ubuntu-latest
+    environment: private-s2n-sync
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.PRIVATE_S2N_SYNC_APP_ID }}
+          private-key: ${{ secrets.PRIVATE_S2N_SYNC_PRIVATE_KEY }}
+          owner: awslabs
+          repositories: |
+            private-s2n-cbmc
+            private-s2n-fuzz
+      - name: Configure git credentials
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh auth setup-git --hostname github.com
       - name: Push cbmc
-        uses: ad-m/github-push-action@master
-        with:
-          github_token: ${{ secrets.private_repos_s2n_20200214 }}
-          repository: awslabs/private-s2n-cbmc
-          branch: master
-          force: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: git push --tags --force https://github.com/awslabs/private-s2n-cbmc.git HEAD:master
       - name: Push fuzz
-        uses: ad-m/github-push-action@master
-        with:
-          github_token: ${{ secrets.private_repos_s2n_20200214 }}
-          repository: awslabs/private-s2n-fuzz
-          branch: master
-          force: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: git push --tags --force https://github.com/awslabs/private-s2n-fuzz.git HEAD:master
