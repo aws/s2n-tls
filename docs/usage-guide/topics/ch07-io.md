@@ -150,6 +150,13 @@ Because of this assumption, a caller would have to make sure that the input vect
 are updated to account for a partial write. Therefore `s2n_sendv_with_offset()`
 is preferred.
 
+If a send fails with an `S2N_ERR_T_IO` error, for example because the peer closed
+the connection and the write to the socket failed with `EPIPE` or `ECONNRESET`,
+s2n-tls does not close the connection for reading. The application may still call
+`s2n_recv()` to receive application data that the peer sent before it closed.
+Whether the operating system still delivers that data after a connection reset
+depends on the platform.
+
 For examples of how to send `data` of length `data_size` with `s2n_send()`
 or `s2n_sendv_with_offset()`, see [examples/s2n_send.c](https://github.com/aws/s2n-tls/blob/main/docs/examples/s2n_send.c)
 
