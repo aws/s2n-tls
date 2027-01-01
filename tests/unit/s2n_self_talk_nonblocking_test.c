@@ -31,7 +31,7 @@ static const float minimum_send_percent = 5.0;
 
 #define MIN_PERCENT_COMPLETE(remaining, total) ((((total - remaining) / (total * 1.0)) * 100.0) > minimum_send_percent)
 
-int mock_client(struct s2n_test_io_pair *io_pair, uint8_t *expected_data, uint32_t size)
+int mock_client(struct s2n_test_io_pair *io_pair, int resume_fd, uint8_t *expected_data, uint32_t size)
 {
     uint8_t *buffer = malloc(size);
     uint8_t *ptr = buffer;
@@ -39,13 +39,7 @@ int mock_client(struct s2n_test_io_pair *io_pair, uint8_t *expected_data, uint32
     struct s2n_config *client_config = NULL;
     s2n_blocked_status blocked;
     int result = 0;
-    /* If something goes wrong, and the server never finishes sending,
-     * we'll want to have the child process die eventually, or certain
-     * CI/CD pipelines might never complete */
     int should_block = 1;
-
-    /* Give the server a chance to listen */
-    sleep(1);
 
     client_conn = s2n_connection_new(S2N_CLIENT);
     client_config = s2n_config_new();
@@ -70,7 +64,8 @@ int mock_client(struct s2n_test_io_pair *io_pair, uint8_t *expected_data, uint32
         remaining -= r;
         ptr += r;
         if (should_block && MIN_PERCENT_COMPLETE(remaining, size)) {
-            raise(SIGSTOP);
+            uint8_t ready = 0;
+            EXPECT_EQUAL(read(resume_fd, &ready, 1), 1);
             should_block = 0;
         }
     }
@@ -95,7 +90,7 @@ int mock_client(struct s2n_test_io_pair *io_pair, uint8_t *expected_data, uint32
     return 0;
 }
 
-int mock_client_iov(struct s2n_test_io_pair *io_pair, struct iovec *iov, uint32_t iov_size)
+int mock_client_iov(struct s2n_test_io_pair *io_pair, int resume_fd, struct iovec *iov, uint32_t iov_size)
 {
     struct s2n_connection *client_conn = NULL;
     struct s2n_config *client_config = NULL;
@@ -109,9 +104,6 @@ int mock_client_iov(struct s2n_test_io_pair *io_pair, struct iovec *iov, uint32_
     }
     uint8_t *buffer = malloc(total_size + iov[0].iov_len);
     int buffer_offs = 0;
-
-    /* Give the server a chance to listen */
-    sleep(1);
 
     client_conn = s2n_connection_new(S2N_CLIENT);
     client_config = s2n_config_new();
@@ -135,7 +127,8 @@ int mock_client_iov(struct s2n_test_io_pair *io_pair, struct iovec *iov, uint32_
         remaining -= r;
         buffer_offs += r;
         if (should_block && MIN_PERCENT_COMPLETE(remaining, total_size)) {
-            raise(SIGSTOP);
+            uint8_t ready = 0;
+            EXPECT_EQUAL(read(resume_fd, &ready, 1), 1);
             should_block = 0;
         }
     }
@@ -236,23 +229,33 @@ int test_send(int use_tls13, int use_iov, int prefer_throughput)
         }
     }
 
-    /* Create a pipe */
+    /* The blocking socket pair is connected before either peer negotiates. */
     struct s2n_test_io_pair io_pair;
     EXPECT_SUCCESS(s2n_io_pair_init(&io_pair));
 
+    /* A pipe retains the release byte even if the server blocks before
+     * the client reaches the minimum percentage and starts waiting.
+     */
+    int resume[2] = { 0 };
+    EXPECT_SUCCESS(pipe(resume));
+
     /* Create a child process */
     pid = fork();
+    EXPECT_TRUE(pid >= 0);
     if (pid == 0) {
-        /* This is the client process, close the server end of the pipe */
+        EXPECT_SUCCESS(close(resume[1]));
         EXPECT_SUCCESS(s2n_io_pair_close_one_end(&io_pair, S2N_SERVER));
 
         /* Run the client */
-        const int client_rc = !use_iov ? mock_client(&io_pair, blob.data, data_size) : mock_client_iov(&io_pair, iov, iov_size);
+        const int client_rc = !use_iov ? mock_client(&io_pair, resume[0], blob.data, data_size) :
+                                         mock_client_iov(&io_pair, resume[0], iov, iov_size);
 
+        EXPECT_SUCCESS(close(resume[0]));
         EXPECT_SUCCESS(s2n_io_pair_close_one_end(&io_pair, S2N_CLIENT));
         EXPECT_OK(cleanup_io_data(&iov, iov_size, &blob));
         exit(client_rc);
     }
+    EXPECT_SUCCESS(close(resume[0]));
 
     DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
     DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
@@ -272,7 +275,6 @@ int test_send(int use_tls13, int use_iov, int prefer_throughput)
         POSIX_GUARD(s2n_config_set_cipher_preferences(config, "test_all_tls12"));
     }
 
-    /* This is the server process, close the client end of the pipe */
     EXPECT_SUCCESS(s2n_io_pair_close_one_end(&io_pair, S2N_CLIENT));
 
     EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
@@ -298,11 +300,10 @@ int test_send(int use_tls13, int use_iov, int prefer_throughput)
         EXPECT_EQUAL(conn->actual_protocol_version, S2N_TLS12);
     }
 
-    /* Make our pipes non-blocking */
+    /* Make the server socket nonblocking. */
     s2n_fd_set_non_blocking(io_pair.server);
 
-    /* Try to all 10MB of data, should be enough to fill PIPEBUF, so
-       we'll get blocked at some point */
+    /* Send until the socket blocks with part of the payload still pending. */
     uint32_t remaining = data_size;
     uint8_t *ptr = blob.data;
     uint32_t iov_offs = 0;
@@ -310,17 +311,15 @@ int test_send(int use_tls13, int use_iov, int prefer_throughput)
     while (remaining) {
         int r = !use_iov ? s2n_send(conn, ptr, remaining, &blocked) :
                            s2n_sendv_with_offset(conn, iov, iov_size, iov_offs, &blocked);
-        /* We will send up to minimum_send_percent, after which the client will automatically block itself.
-         * This allows us to cover the case where s2n_send gets EAGAIN on the very first call
-         * which can happen on certain platforms. By making sure we've successfully sent something
-         * we can ensure write -> block -> client drain -> write ordering.*/
-        if (r < 0 && !MIN_PERCENT_COMPLETE(remaining, data_size)) {
+        /* An early EAGAIN can occur before any progress. Keep sending until
+         * the client has enough data to reach its pause threshold.
+         */
+        if (r < 0) {
+            EXPECT_EQUAL(blocked, S2N_BLOCKED_ON_WRITE);
+            if (MIN_PERCENT_COMPLETE(remaining, data_size)) {
+                break;
+            }
             continue;
-        }
-
-        if (r < 0 && blocked == S2N_BLOCKED_ON_WRITE) {
-            /* We reached a blocked state and made no forward progress last call */
-            break;
         }
 
         EXPECT_TRUE(r > 0);
@@ -336,12 +335,12 @@ int test_send(int use_tls13, int use_iov, int prefer_throughput)
     EXPECT_TRUE(remaining < data_size);
     EXPECT_TRUE(remaining > 0);
 
-    /* Wait for the child process to read some bytes and block itself*/
-    sleep(1);
-    /* Wake the child process by sending it SIGCONT */
-    EXPECT_SUCCESS(kill(pid, SIGCONT));
+    /* The nonblocking send stalled. Let the receiver drain the rest. */
+    uint8_t ready = 1;
+    EXPECT_EQUAL(write(resume[1], &ready, 1), 1);
+    EXPECT_SUCCESS(close(resume[1]));
 
-    /* Make our sockets blocking again */
+    /* Make the server socket blocking again. */
     s2n_fd_set_blocking(io_pair.server);
 
     /* Actually send the remaining data */
@@ -364,7 +363,7 @@ int test_send(int use_tls13, int use_iov, int prefer_throughput)
 
     EXPECT_SUCCESS(s2n_shutdown(conn, &blocked));
 
-    EXPECT_EQUAL(waitpid(-1, &status, 0), pid);
+    EXPECT_EQUAL(waitpid(pid, &status, 0), pid);
     EXPECT_EQUAL(status, 0);
 
     /* Clean up */
@@ -384,7 +383,7 @@ int main(int argc, char **argv)
     for (int use_tls13 = 0; use_tls13 < 2; use_tls13++) {
         for (int use_iovec = 0; use_iovec < 2; use_iovec++) {
             for (int use_throughput = 0; use_throughput < 2; use_throughput++) {
-                test_send(use_tls13, use_iovec, use_throughput);
+                EXPECT_SUCCESS(test_send(use_tls13, use_iovec, use_throughput));
             }
         }
     }
