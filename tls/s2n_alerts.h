@@ -111,3 +111,6 @@ int s2n_queue_reader_handshake_failure_alert(struct s2n_connection *conn);
 S2N_RESULT s2n_queue_reader_no_renegotiation_alert(struct s2n_connection *conn);
 S2N_RESULT s2n_alerts_write_error_or_close_notify(struct s2n_connection *conn);
 S2N_RESULT s2n_alerts_write_warning(struct s2n_connection *conn);
+
+/* Testing */
+S2N_RESULT s2n_translate_protocol_error_to_alert(int error_code, uint8_t *alert);
