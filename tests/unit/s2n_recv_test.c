@@ -221,6 +221,31 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_connection_free(conn));
     };
 
+    /* s2n_recv clears recv_in_use when post-processing fails */
+    {
+        DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER),
+                s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(conn);
+
+        /* Trigger an immediate 0-byte return from s2n_recv_impl, then fail
+         * in s2n_early_data_record_bytes because early_data_bytes exceeds max. */
+        s2n_atomic_flag_set(&conn->read_closed);
+        s2n_atomic_flag_set(&conn->close_notify_received);
+        conn->early_data_state = S2N_EARLY_DATA_ACCEPTED;
+        conn->early_data_bytes = 1;
+
+        uint8_t test_data[10] = { 0 };
+        s2n_blocked_status blocked = S2N_NOT_BLOCKED;
+        EXPECT_FAILURE_WITH_ERRNO(s2n_recv(conn, test_data, sizeof(test_data), &blocked),
+                S2N_ERR_MAX_EARLY_DATA_SIZE);
+        EXPECT_FALSE(conn->recv_in_use);
+
+        /* Subsequent call succeeds instead of failing with S2N_ERR_REENTRANCY */
+        conn->early_data_bytes = 0;
+        EXPECT_EQUAL(s2n_recv(conn, test_data, sizeof(test_data), &blocked), 0);
+        EXPECT_FALSE(conn->recv_in_use);
+    };
+
     /* s2n_recv sets blocked before any early error return */
     {
         DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER),

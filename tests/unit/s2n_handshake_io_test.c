@@ -58,5 +58,27 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_connection_free(conn));
     };
 
+    /* s2n_negotiate clears negotiate_in_use when post-processing fails */
+    {
+        DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(conn);
+
+        /* Trigger an immediate S2N_SUCCESS from s2n_negotiate_impl, then fail
+         * in s2n_event_handshake_send due to NULL config. */
+        struct s2n_config *saved_config = conn->config;
+        conn->handshake.end_of_messages = CLIENT_HELLO;
+        conn->config = NULL;
+
+        s2n_blocked_status blocked = S2N_NOT_BLOCKED;
+        EXPECT_FAILURE_WITH_ERRNO(s2n_negotiate(conn, &blocked), S2N_ERR_NULL);
+        EXPECT_FALSE(conn->negotiate_in_use);
+
+        /* Subsequent call succeeds instead of failing with S2N_ERR_REENTRANCY */
+        conn->config = saved_config;
+        EXPECT_SUCCESS(s2n_negotiate(conn, &blocked));
+        EXPECT_FALSE(conn->negotiate_in_use);
+    };
+
     END_TEST();
 }

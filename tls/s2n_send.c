@@ -247,6 +247,17 @@ ssize_t s2n_sendv_with_offset_impl(struct s2n_connection *conn, const struct iov
     return total_size;
 }
 
+static ssize_t s2n_sendv_with_offset_inner(struct s2n_connection *conn, const struct iovec *bufs,
+        ssize_t count, ssize_t offs, s2n_blocked_status *blocked)
+{
+    ssize_t result = s2n_sendv_with_offset_impl(conn, bufs, count, offs, blocked);
+    POSIX_GUARD_RESULT(s2n_early_data_record_bytes(conn, result));
+
+    POSIX_GUARD_RESULT(s2n_connection_dynamic_free_out_buffer(conn));
+
+    return result;
+}
+
 ssize_t s2n_sendv_with_offset(struct s2n_connection *conn, const struct iovec *bufs, ssize_t count,
         ssize_t offs, s2n_blocked_status *blocked)
 {
@@ -257,10 +268,7 @@ ssize_t s2n_sendv_with_offset(struct s2n_connection *conn, const struct iovec *b
     POSIX_ENSURE(!conn->send_in_use, S2N_ERR_REENTRANCY);
     conn->send_in_use = true;
 
-    ssize_t result = s2n_sendv_with_offset_impl(conn, bufs, count, offs, blocked);
-    POSIX_GUARD_RESULT(s2n_early_data_record_bytes(conn, result));
-
-    POSIX_GUARD_RESULT(s2n_connection_dynamic_free_out_buffer(conn));
+    ssize_t result = s2n_sendv_with_offset_inner(conn, bufs, count, offs, blocked);
 
     conn->send_in_use = false;
     return result;
