@@ -431,6 +431,59 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_disable_tls13_in_test());
     };
 
+    /* Test which downgrade protection values the client rejects for each ServerHello version */
+    {
+        const struct {
+            uint8_t client_version;
+            uint8_t server_hello_version;
+            const uint8_t *downgrade_bytes;
+            bool downgrade_detected;
+        } test_cases[] = {
+            /* A TLS1.3 client must reject both values, whichever version was negotiated */
+            { S2N_TLS13, S2N_TLS12, tls12_downgrade_protection_check_bytes, true },
+            { S2N_TLS13, S2N_TLS12, tls11_downgrade_protection_check_bytes, true },
+            { S2N_TLS13, S2N_TLS11, tls12_downgrade_protection_check_bytes, true },
+            { S2N_TLS13, S2N_TLS11, tls11_downgrade_protection_check_bytes, true },
+            { S2N_TLS13, S2N_TLS10, tls12_downgrade_protection_check_bytes, true },
+            { S2N_TLS13, S2N_TLS10, tls11_downgrade_protection_check_bytes, true },
+            /* A TLS1.2 client only rejects the TLS1.1 value, when negotiating TLS1.1 or below */
+            { S2N_TLS12, S2N_TLS12, tls12_downgrade_protection_check_bytes, false },
+            { S2N_TLS12, S2N_TLS12, tls11_downgrade_protection_check_bytes, false },
+            { S2N_TLS12, S2N_TLS11, tls12_downgrade_protection_check_bytes, false },
+            { S2N_TLS12, S2N_TLS11, tls11_downgrade_protection_check_bytes, true },
+        };
+
+        for (size_t i = 0; i < s2n_array_len(test_cases); i++) {
+            DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server_conn);
+            server_conn->actual_protocol_version = test_cases[i].server_hello_version;
+            server_conn->secure->cipher_suite = &s2n_ecdhe_rsa_with_aes_128_cbc_sha;
+            EXPECT_SUCCESS(s2n_server_hello_send(server_conn));
+
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+            EXPECT_SUCCESS(s2n_connection_set_cipher_preferences(client_conn, "test_all"));
+            client_conn->client_protocol_version = test_cases[i].client_version;
+
+            struct s2n_stuffer *client_stuffer = &client_conn->handshake.io;
+            EXPECT_SUCCESS(s2n_stuffer_copy(&server_conn->handshake.io, client_stuffer,
+                    s2n_stuffer_data_available(&server_conn->handshake.io)));
+
+            /* Replace the end of the server random */
+            EXPECT_MEMCPY_SUCCESS(&client_stuffer->blob.data[S2N_TLS_PROTOCOL_VERSION_LEN + 24],
+                    test_cases[i].downgrade_bytes, 8);
+
+            if (test_cases[i].downgrade_detected) {
+                EXPECT_FAILURE_WITH_ERRNO(s2n_server_hello_recv(client_conn),
+                        S2N_ERR_PROTOCOL_DOWNGRADE_DETECTED);
+            } else {
+                EXPECT_SUCCESS(s2n_server_hello_recv(client_conn));
+            }
+        }
+    };
+
     /* Verify a TLS1.2 client can negotiate with a TLS1.3 server */
     {
         struct s2n_config *client_config = NULL;
