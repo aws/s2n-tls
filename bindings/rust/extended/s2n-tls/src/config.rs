@@ -3,6 +3,8 @@
 
 #[cfg(feature = "unstable-cert_authorities")]
 use crate::cert_authorities::CertificateRequestCallback;
+#[cfg(feature = "unstable-client_session_store")]
+use crate::client_session_store::SessionCacheStore;
 #[cfg(feature = "unstable-events")]
 use crate::events::{EventSubscriber, HandshakeEvent};
 #[cfg(feature = "unstable-renegotiate")]
@@ -892,11 +894,19 @@ impl Builder {
 
     /// Sets a custom callback which provides access to session tickets when they arrive
     ///
+    /// Returns an error if a session cache store was already set with
+    /// `set_session_cache_store`, because the store receives session tickets.
+    ///
     /// Corresponds to [`s2n_config_set_session_ticket_cb`].
     pub fn set_session_ticket_callback<T: 'static + SessionTicketCallback>(
         &mut self,
         handler: T,
     ) -> Result<&mut Self, Error> {
+        #[cfg(feature = "unstable-client_session_store")]
+        if self.config.context().session_cache_store.is_some() {
+            return Err(crate::client_session_store::SESSION_TICKET_CONFLICT);
+        }
+
         // enable session tickets automatically
         self.enable_session_tickets(true)?;
 
@@ -1283,6 +1293,8 @@ pub(crate) struct Context {
     pub(crate) cert_validation_callback: Option<Box<dyn CertValidationCallback>>,
     #[cfg(feature = "unstable-events")]
     pub(crate) event_subscriber: Option<Box<dyn crate::events::EventSubscriber>>,
+    #[cfg(feature = "unstable-client_session_store")]
+    pub(crate) session_cache_store: Option<std::sync::Arc<dyn SessionCacheStore>>,
 }
 
 impl Default for Context {
@@ -1311,6 +1323,8 @@ impl Default for Context {
             cert_validation_callback: None,
             #[cfg(feature = "unstable-events")]
             event_subscriber: None,
+            #[cfg(feature = "unstable-client_session_store")]
+            session_cache_store: None,
         }
     }
 }
