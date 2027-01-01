@@ -374,7 +374,10 @@ int s2n_connection_set_config(struct s2n_connection *conn, struct s2n_config *co
      */
     DEFER_CLEANUP(struct s2n_x509_validator validator_to_commit = new_validator, s2n_x509_validator_wipe);
 
-    conn->tickets_to_send = config->initial_tickets_to_send;
+    /* A deserialized connection may have already sent tickets before it was serialized.
+     * Those count towards the initial tickets, so we never try to send fewer tickets
+     * than have already been sent. */
+    conn->tickets_to_send = S2N_MAX(config->initial_tickets_to_send, conn->tickets_sent);
 
     /* Apply the config-level maximum outgoing fragment length, if set. */
     if (config->max_fragment_length > 0) {

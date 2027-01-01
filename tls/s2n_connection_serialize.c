@@ -58,6 +58,9 @@ int s2n_connection_serialization_length(struct s2n_connection *conn, uint32_t *l
         uint8_t secret_size = 0;
         POSIX_GUARD(s2n_hmac_digest_size(conn->secure->cipher_suite->prf_alg, &secret_size));
         *length = S2N_SERIALIZED_CONN_FIXED_SIZE + (secret_size * 3);
+        if (conn->config->serialized_connection_version >= S2N_SERIALIZED_CONN_V2) {
+            *length += S2N_SERIALIZED_CONN_V2_TLS13_TICKET_STATE_SIZE;
+        }
     } else if (s2n_serialization_includes_implicit_iv(conn->actual_protocol_version,
                        conn->secure->cipher_suite)) {
         *length = S2N_SERIALIZED_CONN_TLS10_SIZE;
@@ -83,6 +86,33 @@ static S2N_RESULT s2n_connection_serialize_tls13_secrets(struct s2n_connection *
             secret_size));
     RESULT_GUARD_POSIX(s2n_stuffer_write_bytes(output, conn->secrets.version.tls13.resumption_master_secret,
             secret_size));
+    return S2N_RESULT_OK;
+}
+
+/* A server derives each ticket's secret from the resumption master secret and a nonce
+ * based on the number of tickets already sent. Without that count, a deserialized
+ * connection would reuse the nonces, and so the secrets, of tickets sent before
+ * serialization. A server also limits the lifetime of the keying material derived from
+ * a resumed session, which is only known from the resumption PSK chosen during the
+ * handshake.
+ */
+static S2N_RESULT s2n_connection_serialize_tls13_ticket_state(struct s2n_connection *conn,
+        struct s2n_stuffer *output)
+{
+    RESULT_ENSURE_REF(conn);
+
+    /* Only servers issue tickets, so only servers track the keying material expiration.
+     * 0 indicates that the keying material does not expire.
+     */
+    bool expires = false;
+    uint64_t expiration = 0;
+    if (conn->mode == S2N_SERVER) {
+        RESULT_GUARD(s2n_psk_get_keying_material_expiration(conn, &expires, &expiration));
+        RESULT_ENSURE(!expires || expiration != 0, S2N_ERR_SAFETY);
+    }
+
+    RESULT_GUARD_POSIX(s2n_stuffer_write_uint16(output, conn->tickets_sent));
+    RESULT_GUARD_POSIX(s2n_stuffer_write_uint64(output, expires ? expiration : 0));
     return S2N_RESULT_OK;
 }
 
@@ -157,7 +187,8 @@ int s2n_connection_serialize(struct s2n_connection *conn, uint8_t *buffer, uint3
     struct s2n_stuffer output = { 0 };
     POSIX_GUARD(s2n_stuffer_init(&output, &context_blob));
 
-    POSIX_GUARD(s2n_stuffer_write_uint64(&output, S2N_SERIALIZED_CONN_V1));
+    const uint64_t serialized_version = conn->config->serialized_connection_version;
+    POSIX_GUARD(s2n_stuffer_write_uint64(&output, serialized_version));
 
     POSIX_GUARD(s2n_stuffer_write_uint8(&output, conn->actual_protocol_version / 10));
     POSIX_GUARD(s2n_stuffer_write_uint8(&output, conn->actual_protocol_version % 10));
@@ -170,6 +201,9 @@ int s2n_connection_serialize(struct s2n_connection *conn, uint8_t *buffer, uint3
 
     if (conn->actual_protocol_version >= S2N_TLS13) {
         POSIX_GUARD_RESULT(s2n_connection_serialize_tls13_secrets(conn, &output));
+        if (serialized_version >= S2N_SERIALIZED_CONN_V2) {
+            POSIX_GUARD_RESULT(s2n_connection_serialize_tls13_ticket_state(conn, &output));
+        }
     } else {
         POSIX_GUARD_RESULT(s2n_connection_serialize_secrets(conn, &output));
     }
@@ -189,6 +223,7 @@ int s2n_connection_serialize(struct s2n_connection *conn, uint8_t *buffer, uint3
 }
 
 struct s2n_connection_deserialize {
+    uint64_t serialized_version;
     uint8_t protocol_version;
     struct s2n_cipher_suite *cipher_suite;
     uint8_t client_sequence_number[S2N_TLS_SEQUENCE_NUM_LEN];
@@ -208,6 +243,9 @@ struct s2n_connection_deserialize {
             uint8_t client_application_secret[S2N_TLS_SECRET_LEN];
             uint8_t server_application_secret[S2N_TLS_SECRET_LEN];
             uint8_t resumption_master_secret[S2N_TLS_SECRET_LEN];
+            /* Only set for S2N_SERIALIZED_CONN_V2 and later */
+            uint16_t tickets_sent;
+            uint64_t keying_material_expiration;
         } tls13;
     } version;
 };
@@ -226,6 +264,11 @@ static S2N_RESULT s2n_connection_deserialize_tls13_secrets(struct s2n_stuffer *i
             parsed_values->version.tls13.secret_size));
     RESULT_GUARD_POSIX(s2n_stuffer_read_bytes(input, parsed_values->version.tls13.resumption_master_secret,
             parsed_values->version.tls13.secret_size));
+
+    if (parsed_values->serialized_version >= S2N_SERIALIZED_CONN_V2) {
+        RESULT_GUARD_POSIX(s2n_stuffer_read_uint16(input, &parsed_values->version.tls13.tickets_sent));
+        RESULT_GUARD_POSIX(s2n_stuffer_read_uint64(input, &parsed_values->version.tls13.keying_material_expiration));
+    }
 
     return S2N_RESULT_OK;
 }
@@ -266,10 +309,10 @@ static S2N_RESULT s2n_connection_deserialize_parse(uint8_t *buffer, uint32_t buf
     struct s2n_stuffer input = { 0 };
     RESULT_GUARD_POSIX(s2n_stuffer_init_written(&input, &context_blob));
 
-    uint64_t serialized_version = 0;
-    RESULT_GUARD_POSIX(s2n_stuffer_read_uint64(&input, &serialized_version));
-    /* No other version is supported currently */
-    RESULT_ENSURE_EQ(serialized_version, S2N_SERIALIZED_CONN_V1);
+    RESULT_GUARD_POSIX(s2n_stuffer_read_uint64(&input, &parsed_values->serialized_version));
+    RESULT_ENSURE(parsed_values->serialized_version == S2N_SERIALIZED_CONN_V1
+                    || parsed_values->serialized_version == S2N_SERIALIZED_CONN_V2,
+            S2N_ERR_INVALID_SERIALIZED_CONNECTION);
 
     uint8_t protocol_version[S2N_TLS_PROTOCOL_VERSION_LEN] = { 0 };
     RESULT_GUARD_POSIX(s2n_stuffer_read_bytes(&input, protocol_version, S2N_TLS_PROTOCOL_VERSION_LEN));
@@ -384,6 +427,14 @@ static S2N_RESULT s2n_restore_tls13_secrets(struct s2n_connection *conn, struct 
     RESULT_GUARD(s2n_tls13_key_schedule_set_key(conn, S2N_MASTER_SECRET, S2N_CLIENT));
 
     RESULT_GUARD(s2n_initialize_implicit_iv(conn, parsed_values));
+
+    /* Continue the session ticket state of the serialized connection, so that new
+     * tickets use new nonces and respect the original keying material lifetime.
+     * S2N_SERIALIZED_CONN_V1 does not include this state, so it is zero.
+     */
+    conn->tickets_sent = parsed_values->version.tls13.tickets_sent;
+    conn->tickets_to_send = S2N_MAX(conn->tickets_to_send, conn->tickets_sent);
+    conn->deserialized_keying_material_expiration = parsed_values->version.tls13.keying_material_expiration;
 
     return S2N_RESULT_OK;
 }

@@ -28,3 +28,7 @@
  */
 #define S2N_SERIALIZED_CONN_TLS10_SIZE (S2N_SERIALIZED_CONN_TLS12_SIZE \
         + S2N_TLS_MAX_IV_LEN + S2N_TLS_MAX_IV_LEN)
+/* S2N_SERIALIZED_CONN_V2 appends the TLS1.3 session ticket state to the TLS1.3 secrets:
+ * the number of tickets sent (uint16) and the keying material expiration (uint64).
+ */
+#define S2N_SERIALIZED_CONN_V2_TLS13_TICKET_STATE_SIZE (sizeof(uint16_t) + sizeof(uint64_t))

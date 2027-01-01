@@ -255,9 +255,11 @@ static S2N_RESULT s2n_tls13_keying_material_expiration(struct s2n_connection *co
 
     uint64_t expiration = now + (conn->server_keying_material_lifetime * (uint64_t) ONE_SEC_IN_NANOS);
 
-    struct s2n_psk *chosen_psk = conn->psk_params.chosen_psk;
-    if (chosen_psk && chosen_psk->type == S2N_PSK_TYPE_RESUMPTION) {
-        expiration = S2N_MIN(chosen_psk->keying_material_expiration, expiration);
+    bool psk_expires = false;
+    uint64_t psk_expiration = 0;
+    RESULT_GUARD(s2n_psk_get_keying_material_expiration(conn, &psk_expires, &psk_expiration));
+    if (psk_expires) {
+        expiration = S2N_MIN(psk_expiration, expiration);
     }
 
     *expiration_timestamp = expiration;
