@@ -97,6 +97,56 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_cert_chain_and_key_free(chain_and_key));
     }
 
+    /* Malformed PEMs are reported as usage errors, not internal errors */
+    {
+        EXPECT_EQUAL(s2n_error_get_type(S2N_ERR_INVALID_PEM), S2N_ERR_T_USAGE);
+
+        EXPECT_SUCCESS(s2n_read_test_pem(S2N_RSA_2048_PKCS1_CERT_CHAIN, cert_chain_pem, S2N_MAX_TEST_PEM_SIZE));
+        EXPECT_SUCCESS(s2n_read_test_pem(S2N_RSA_2048_PKCS1_KEY, private_key_pem, S2N_MAX_TEST_PEM_SIZE));
+
+        const char *malformed_cert_pems[] = {
+            /* No contents */
+            "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
+            /* Only whitespace for contents */
+            "-----BEGIN CERTIFICATE-----\n \t\n-----END CERTIFICATE-----\n",
+            /* Missing end line */
+            "-----BEGIN CERTIFICATE-----\nAAAA\n",
+            /* Mismatched end line */
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END PRIVATE KEY-----\n",
+        };
+
+        for (size_t i = 0; i < s2n_array_len(malformed_cert_pems); i++) {
+            DEFER_CLEANUP(struct s2n_cert_chain_and_key *chain = s2n_cert_chain_and_key_new(),
+                    s2n_cert_chain_and_key_ptr_free);
+            EXPECT_NOT_NULL(chain);
+            EXPECT_FAILURE_WITH_ERRNO(s2n_cert_chain_and_key_load_pem(chain, malformed_cert_pems[i], private_key_pem),
+                    S2N_ERR_INVALID_PEM);
+
+            DEFER_CLEANUP(struct s2n_config *test_config = s2n_config_new_minimal(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(test_config);
+            EXPECT_FAILURE_WITH_ERRNO(s2n_config_add_pem_to_trust_store(test_config, malformed_cert_pems[i]),
+                    S2N_ERR_INVALID_PEM);
+        }
+
+        /* Empty private key */
+        {
+            const char *empty_key_pem = "-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\n";
+            DEFER_CLEANUP(struct s2n_cert_chain_and_key *chain = s2n_cert_chain_and_key_new(),
+                    s2n_cert_chain_and_key_ptr_free);
+            EXPECT_NOT_NULL(chain);
+            EXPECT_FAILURE_WITH_ERRNO(s2n_cert_chain_and_key_load_pem(chain, cert_chain_pem, empty_key_pem),
+                    S2N_ERR_INVALID_PEM);
+        };
+
+        /* Empty DH parameters */
+        {
+            const char *empty_dhparams_pem = "-----BEGIN DH PARAMETERS-----\n-----END DH PARAMETERS-----\n";
+            DEFER_CLEANUP(struct s2n_config *test_config = s2n_config_new_minimal(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(test_config);
+            EXPECT_FAILURE_WITH_ERRNO(s2n_config_add_dhparams(test_config, empty_dhparams_pem), S2N_ERR_INVALID_PEM);
+        };
+    };
+
     char large_cert_chain_pem[500000] = { 0 };
     for (size_t i = 0; i < s2n_array_len(valid_cert_chains); i++) {
         DEFER_CLEANUP(struct s2n_cert_chain_and_key *chain = s2n_cert_chain_and_key_new(),
