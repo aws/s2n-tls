@@ -86,7 +86,7 @@ struct s2n_kem_group_params {
 extern const struct s2n_kem s2n_mlkem_768;
 extern const struct s2n_kem s2n_mlkem_1024;
 
-#define S2N_KEM_GROUPS_COUNT 4
+#define S2N_KEM_GROUPS_COUNT 5
 extern const struct s2n_kem_group *ALL_SUPPORTED_KEM_GROUPS[S2N_KEM_GROUPS_COUNT];
 
 /* NIST curve KEM Groups */
@@ -97,6 +97,7 @@ extern const struct s2n_kem_group s2n_secp384r1_mlkem_1024;
 extern const struct s2n_kem_group s2n_x25519_mlkem_768;
 
 /* Pure ML-KEM Groups */
+extern const struct s2n_kem_group s2n_pure_mlkem_768;
 extern const struct s2n_kem_group s2n_pure_mlkem_1024;
 
 S2N_RESULT s2n_kem_generate_keypair(struct s2n_kem_params *kem_params);

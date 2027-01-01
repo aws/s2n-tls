@@ -278,20 +278,13 @@ int main(int argc, char **argv)
         EXPECT_EQUAL(S2N_KEM_GROUPS_COUNT, security_policy->kem_preferences->tls13_kem_group_count);
         uint32_t available_groups = 0;
         EXPECT_OK(s2n_kem_preferences_groups_available(security_policy->kem_preferences, &available_groups));
-        if (s2n_libcrypto_supports_evp_kem() && s2n_is_evp_apis_supported()) {
-            if (s2n_libcrypto_supports_mlkem()) {
-                EXPECT_EQUAL(4, available_groups);
-            } else {
-                EXPECT_EQUAL(4, available_groups);
-            }
-        } else if (s2n_libcrypto_supports_evp_kem() && !s2n_is_evp_apis_supported()) {
-            if (s2n_libcrypto_supports_mlkem()) {
-                EXPECT_EQUAL(3, available_groups);
-            } else {
-                EXPECT_EQUAL(0, available_groups);
-            }
-        } else {
+        if (!s2n_libcrypto_supports_evp_kem() || !s2n_libcrypto_supports_mlkem()) {
             EXPECT_EQUAL(0, available_groups);
+        } else if (s2n_is_evp_apis_supported()) {
+            EXPECT_EQUAL(S2N_KEM_GROUPS_COUNT, available_groups);
+        } else {
+            /* Exclude X25519MLKEM768 when the X25519 EVP APIs are unavailable. */
+            EXPECT_EQUAL(S2N_KEM_GROUPS_COUNT - 1, available_groups);
         }
 
         security_policy = NULL;
