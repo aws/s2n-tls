@@ -22,6 +22,9 @@ quic = ["s2n-tls-sys/quic"]
 fips = ["s2n-tls-sys/fips"]
 pq = ["s2n-tls-sys/pq"]
 unstable-testing = []
+# Exposes `unstable_as_ptr()` on `Connection` and `config::Builder`. Always available
+# for external builds.
+unstable-raw_ptr = []
 
 [dependencies]
 errno = { version = "0.3" }
