@@ -158,6 +158,16 @@ batch:
           TESTS: unit
           S2N_LIBCRYPTO: default
       identifier: UnitAl2023arm
+    - buildspec: codebuild/spec/buildspec_amazonlinux.yml
+      env:
+        compute-type: BUILD_GENERAL1_LARGE
+        image: aws/codebuild/amazonlinux2-aarch64-standard:2.0
+        privileged-mode: true
+        type: ARM_CONTAINER
+        variables:
+          TESTS: interning
+          S2N_LIBCRYPTO: openssl-1.1.1
+      identifier: s2nLibcryptoInterningAl2Arm
     - buildspec: codebuild/spec/buildspec_ubuntu.yml
       env:
         compute-type: BUILD_GENERAL1_LARGE

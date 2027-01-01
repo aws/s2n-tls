@@ -37,7 +37,13 @@ unzip openssl-OpenSSL_1_0_2-stable.zip
 cd openssl-OpenSSL_1_0_2-stable
 
 if [ "$OS_NAME" == "linux" ]; then
-    CONFIGURE="./config -d"
+    # OpenSSL 1.0.2's Configure doesn't recognize aarch64 when passed '-d'.
+    # See nix/openssl_1_0_2.nix, which omits '-d' on aarch64 for the same reason.
+    if [ "$(uname -m)" == "aarch64" ]; then
+        CONFIGURE="./config"
+    else
+        CONFIGURE="./config -d"
+    fi
 elif [ "$OS_NAME" == "osx" ]; then
     CONFIGURE="./Configure darwin64-x86_64-cc"
 else
