@@ -39,7 +39,10 @@ int s2n_allowed_to_cache_connection(struct s2n_connection *conn)
     struct s2n_config *config = conn->config;
 
     POSIX_ENSURE_REF(config);
-    return config->use_session_cache;
+    return config->use_session_cache
+            && config->cache_store != NULL
+            && config->cache_retrieve != NULL
+            && config->cache_delete != NULL;
 }
 
 /* If a protocol version is required before the actual_protocol_version

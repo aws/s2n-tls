@@ -316,6 +316,46 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_config_free(config));
     };
 
+    /* s2n_config_set_session_cache_onoff */
+    {
+        /* Safety */
+        EXPECT_FAILURE_WITH_ERRNO(s2n_config_set_session_cache_onoff(NULL, true), S2N_ERR_NULL);
+        EXPECT_FAILURE_WITH_ERRNO(s2n_config_set_session_cache_onoff(NULL, false), S2N_ERR_NULL);
+
+        DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config);
+
+        /* Disabled by default */
+        EXPECT_FALSE(config->use_session_cache);
+        EXPECT_NULL(config->ticket_keys);
+
+        /* Enabling before setting callbacks initializes ticket_keys and enables session caching */
+        EXPECT_SUCCESS(s2n_config_set_session_cache_onoff(config, true));
+        EXPECT_TRUE(config->use_session_cache);
+        EXPECT_NOT_NULL(config->ticket_keys);
+
+        /* Ticket crypto key can be added before setting cache callbacks */
+        uint8_t key_name[16] = "2024.01.01.00\0";
+        uint8_t key_bytes[32] = { 1 };
+        EXPECT_SUCCESS(s2n_config_add_ticket_crypto_key(
+                config, key_name, strlen((char *) key_name), key_bytes, sizeof(key_bytes), 1));
+        uint32_t ticket_keys_len = 0;
+        EXPECT_OK(s2n_array_num_elements(config->ticket_keys, &ticket_keys_len));
+        EXPECT_EQUAL(ticket_keys_len, 1);
+
+        /* Disabling frees ticket_keys when session tickets are disabled */
+        EXPECT_SUCCESS(s2n_config_set_session_cache_onoff(config, false));
+        EXPECT_FALSE(config->use_session_cache);
+        EXPECT_NULL(config->ticket_keys);
+
+        /* Disabling keeps ticket_keys when session tickets are enabled */
+        EXPECT_SUCCESS(s2n_config_set_session_tickets_onoff(config, true));
+        EXPECT_SUCCESS(s2n_config_set_session_cache_onoff(config, true));
+        EXPECT_SUCCESS(s2n_config_set_session_cache_onoff(config, false));
+        EXPECT_FALSE(config->use_session_cache);
+        EXPECT_NOT_NULL(config->ticket_keys);
+    };
+
     /* s2n_config_set_client_auth_resumption */
     {
         /* Safety */
