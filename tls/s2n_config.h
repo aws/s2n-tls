@@ -171,6 +171,8 @@ struct s2n_config {
     s2n_verify_host_fn verify_host_fn;
     void *data_for_verify_host;
     unsigned allow_ip_in_cn : 1;
+    /* Reject ClientHellos whose ALPN list has no overlap with ours (RFC 7301 section 3.2) */
+    unsigned strict_alpn : 1;
 
     s2n_crl_lookup_callback crl_lookup_cb;
     void *crl_lookup_ctx;

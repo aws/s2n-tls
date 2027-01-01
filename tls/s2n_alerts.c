@@ -44,6 +44,14 @@ static S2N_RESULT s2n_translate_protocol_error_to_alert(int error_code, uint8_t 
         S2N_ALERT_CASE(S2N_ERR_NO_VALID_SIGNATURE_SCHEME, S2N_TLS_ALERT_HANDSHAKE_FAILURE);
         S2N_ALERT_CASE(S2N_ERR_MISSING_CLIENT_CERT, S2N_TLS_ALERT_CERTIFICATE_REQUIRED);
 
+        /*
+         *= https://www.rfc-editor.org/rfc/rfc7301#section-3.2
+         *# In the event that the server supports no
+         *# protocols that the client advertises, then the server SHALL respond
+         *# with a fatal "no_application_protocol" alert.
+         */
+        S2N_ALERT_CASE(S2N_ERR_NO_APPLICATION_PROTOCOL, S2N_TLS_ALERT_NO_APPLICATION_PROTOCOL);
+
         /* TODO: The ERR_BAD_MESSAGE -> ALERT_UNEXPECTED_MESSAGE mapping
          * isn't always correct. Sometimes s2n-tls uses ERR_BAD_MESSAGE
          * to indicate S2N_TLS_ALERT_ILLEGAL_PARAMETER instead.
@@ -147,7 +155,6 @@ static S2N_RESULT s2n_translate_protocol_error_to_alert(int error_code, uint8_t 
         S2N_NO_ALERT(S2N_ERR_DH_COPYING_PARAMETERS);
         S2N_NO_ALERT(S2N_ERR_DH_GENERATING_PARAMETERS);
         S2N_NO_ALERT(S2N_ERR_CIPHER_NOT_SUPPORTED);
-        S2N_NO_ALERT(S2N_ERR_NO_APPLICATION_PROTOCOL);
         S2N_NO_ALERT(S2N_ERR_FALLBACK_DETECTED);
         S2N_NO_ALERT(S2N_ERR_HASH_DIGEST_FAILED);
         S2N_NO_ALERT(S2N_ERR_HASH_INIT_FAILED);
@@ -347,6 +354,12 @@ int s2n_queue_reader_handshake_failure_alert(struct s2n_connection *conn)
 {
     POSIX_GUARD_RESULT(s2n_queue_reader_alert(conn, S2N_TLS_ALERT_HANDSHAKE_FAILURE));
     return S2N_SUCCESS;
+}
+
+S2N_RESULT s2n_queue_reader_no_application_protocol_alert(struct s2n_connection *conn)
+{
+    RESULT_GUARD(s2n_queue_reader_alert(conn, S2N_TLS_ALERT_NO_APPLICATION_PROTOCOL));
+    return S2N_RESULT_OK;
 }
 
 S2N_RESULT s2n_queue_reader_no_renegotiation_alert(struct s2n_connection *conn)
