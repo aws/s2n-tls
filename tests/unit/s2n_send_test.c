@@ -82,6 +82,15 @@ int s2n_expect_concurrent_error_send_fn(void *io_context, const uint8_t *buf, ui
     return result;
 }
 
+static int s2n_overflow_early_data_send_fn(void *io_context, const uint8_t *buf, uint32_t len)
+{
+    (void) buf;
+    struct s2n_connection *conn = (struct s2n_connection *) io_context;
+    conn->early_data_state = S2N_EARLY_DATA_REQUESTED;
+    conn->early_data_bytes = UINT64_MAX;
+    return len;
+}
+
 static int s2n_test_send_cb(void *io_context, const uint8_t *buf, uint32_t len)
 {
     struct s2n_send_context *context = (struct s2n_send_context *) io_context;
@@ -221,6 +230,31 @@ int main(int argc, char **argv)
                 S2N_ERR_IO);
         EXPECT_TRUE(s2n_custom_send_fn_called);
         EXPECT_EQUAL(0, conn->wire_bytes_out);
+    };
+
+    /* s2n_send clears send_in_use when post-processing fails */
+    {
+        DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_CLIENT),
+                s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(conn);
+        EXPECT_OK(s2n_connection_set_secrets(conn));
+
+        EXPECT_SUCCESS(s2n_connection_set_send_cb(conn, s2n_overflow_early_data_send_fn));
+        EXPECT_SUCCESS(s2n_connection_set_send_ctx(conn, (void *) conn));
+
+        s2n_blocked_status blocked = 0;
+        EXPECT_FAILURE_WITH_ERRNO(s2n_send(conn, test_data, sizeof(test_data), &blocked),
+                S2N_ERR_INTEGER_OVERFLOW);
+        EXPECT_FALSE(conn->send_in_use);
+
+        /* Subsequent call succeeds instead of failing with S2N_ERR_REENTRANCY */
+        conn->early_data_state = S2N_EARLY_DATA_NOT_REQUESTED;
+        conn->early_data_bytes = 0;
+        struct s2n_send_context context = context_all_ok;
+        EXPECT_SUCCESS(s2n_connection_set_send_cb(conn, s2n_test_send_cb));
+        EXPECT_SUCCESS(s2n_connection_set_send_ctx(conn, (void *) &context));
+        EXPECT_EQUAL(s2n_send(conn, test_data, sizeof(test_data), &blocked), sizeof(test_data));
+        EXPECT_FALSE(conn->send_in_use);
     };
 
     /* s2n_send tracks conn->wire_bytes_out on send */

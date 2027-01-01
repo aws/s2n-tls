@@ -304,6 +304,17 @@ ssize_t s2n_recv_impl(struct s2n_connection *conn, void *buf, ssize_t size_signe
     return bytes_read;
 }
 
+static ssize_t s2n_recv_inner(struct s2n_connection *conn, void *buf, ssize_t size, s2n_blocked_status *blocked)
+{
+    ssize_t result = s2n_recv_impl(conn, buf, size, blocked);
+    POSIX_GUARD_RESULT(s2n_early_data_record_bytes(conn, result));
+
+    /* finish the recv call */
+    POSIX_GUARD_RESULT(s2n_connection_dynamic_free_in_buffer(conn));
+
+    return result;
+}
+
 ssize_t s2n_recv(struct s2n_connection *conn, void *buf, ssize_t size, s2n_blocked_status *blocked)
 {
     POSIX_ENSURE_REF(blocked);
@@ -313,11 +324,7 @@ ssize_t s2n_recv(struct s2n_connection *conn, void *buf, ssize_t size, s2n_block
     POSIX_ENSURE(!conn->recv_in_use, S2N_ERR_REENTRANCY);
     conn->recv_in_use = true;
 
-    ssize_t result = s2n_recv_impl(conn, buf, size, blocked);
-    POSIX_GUARD_RESULT(s2n_early_data_record_bytes(conn, result));
-
-    /* finish the recv call */
-    POSIX_GUARD_RESULT(s2n_connection_dynamic_free_in_buffer(conn));
+    ssize_t result = s2n_recv_inner(conn, buf, size, blocked);
 
     conn->recv_in_use = false;
     return result;
