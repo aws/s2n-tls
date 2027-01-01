@@ -1839,6 +1839,22 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_connection_free(conn));
     };
 
+    /* s2n_config_set_initial_ticket_count respects a count of zero, whether or not
+     * the call is what enables session tickets */
+    for (size_t tickets_already_enabled = 0; tickets_already_enabled <= 1; tickets_already_enabled++) {
+        DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+        EXPECT_NOT_NULL(config);
+        DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+        EXPECT_NOT_NULL(conn);
+
+        EXPECT_SUCCESS(s2n_config_set_session_tickets_onoff(config, tickets_already_enabled));
+        EXPECT_SUCCESS(s2n_config_set_initial_ticket_count(config, 0));
+        EXPECT_TRUE(config->use_tickets);
+
+        EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+        EXPECT_EQUAL(conn->tickets_to_send, 0);
+    };
+
     /* s2n_connection_add_new_tickets_to_send */
     {
         /* New number of session tickets can be set */
