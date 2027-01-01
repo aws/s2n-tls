@@ -21,7 +21,7 @@ jobs:
           fetch-depth: 0
       - name: Generate app token
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.PRIVATE_S2N_SYNC_APP_ID }}
           private-key: ${{ secrets.PRIVATE_S2N_SYNC_PRIVATE_KEY }}
