@@ -20,6 +20,7 @@
 #include "s2n_test.h"
 #include "stuffer/s2n_stuffer.h"
 #include "testlib/s2n_testlib.h"
+#include "tls/s2n_alerts.h"
 #include "tls/s2n_record.h"
 
 int main(int argc, char **argv)
@@ -232,7 +233,8 @@ int main(int argc, char **argv)
                 EXPECT_SUCCESS(s2n_stuffer_write_uint8(&stuffer, padding_value));
             }
             EXPECT_EQUAL(s2n_stuffer_data_available(&stuffer), S2N_MAXIMUM_INNER_PLAINTEXT_LENGTH + extra_length_tolerated);
-            EXPECT_FAILURE_WITH_ERRNO(s2n_tls13_parse_record_type(&stuffer, &record_type), S2N_ERR_MAX_INNER_PLAINTEXT_SIZE);
+            EXPECT_FAILURE_WITH_ALERT(s2n_tls13_parse_record_type(&stuffer, &record_type),
+                    S2N_ERR_MAX_INNER_PLAINTEXT_SIZE, S2N_TLS_ALERT_RECORD_OVERFLOW);
 
             EXPECT_SUCCESS(s2n_stuffer_free(&stuffer));
         }
@@ -248,7 +250,8 @@ int main(int argc, char **argv)
             }
             EXPECT_EQUAL(s2n_stuffer_data_available(&stuffer), S2N_MAXIMUM_INNER_PLAINTEXT_LENGTH + extra_length_tolerated + 1);
 
-            EXPECT_FAILURE_WITH_ERRNO(s2n_tls13_parse_record_type(&stuffer, &record_type), S2N_ERR_MAX_INNER_PLAINTEXT_SIZE);
+            EXPECT_FAILURE_WITH_ALERT(s2n_tls13_parse_record_type(&stuffer, &record_type),
+                    S2N_ERR_MAX_INNER_PLAINTEXT_SIZE, S2N_TLS_ALERT_RECORD_OVERFLOW);
             EXPECT_SUCCESS(s2n_stuffer_free(&stuffer));
         }
     }

@@ -74,6 +74,24 @@ int main(int argc, char **argv)
 
                 EXPECT_SUCCESS(s2n_error_get_alert(S2N_ERR_BAD_PSK_BINDER, &alert));
                 EXPECT_EQUAL(S2N_TLS_ALERT_DECRYPT_ERROR, alert);
+
+                EXPECT_SUCCESS(s2n_error_get_alert(S2N_ERR_FALLBACK_DETECTED, &alert));
+                EXPECT_EQUAL(S2N_TLS_ALERT_INAPPROPRIATE_FALLBACK, alert);
+
+                EXPECT_SUCCESS(s2n_error_get_alert(S2N_ERR_NON_EMPTY_RENEGOTIATION_INFO, &alert));
+                EXPECT_EQUAL(S2N_TLS_ALERT_HANDSHAKE_FAILURE, alert);
+
+                EXPECT_SUCCESS(s2n_error_get_alert(S2N_ERR_MAX_FRAG_LEN_MISMATCH, &alert));
+                EXPECT_EQUAL(S2N_TLS_ALERT_ILLEGAL_PARAMETER, alert);
+
+                EXPECT_SUCCESS(s2n_error_get_alert(S2N_ERR_PROTOCOL_DOWNGRADE_DETECTED, &alert));
+                EXPECT_EQUAL(S2N_TLS_ALERT_ILLEGAL_PARAMETER, alert);
+
+                EXPECT_SUCCESS(s2n_error_get_alert(S2N_ERR_MAX_INNER_PLAINTEXT_SIZE, &alert));
+                EXPECT_EQUAL(S2N_TLS_ALERT_RECORD_OVERFLOW, alert);
+
+                EXPECT_SUCCESS(s2n_error_get_alert(S2N_ERR_DUPLICATE_EXTENSION, &alert));
+                EXPECT_EQUAL(S2N_TLS_ALERT_ILLEGAL_PARAMETER, alert);
             }
 
             /* Test unknown mapping */

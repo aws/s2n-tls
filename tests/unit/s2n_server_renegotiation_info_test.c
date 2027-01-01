@@ -20,6 +20,7 @@
 #include "s2n_test.h"
 #include "stuffer/s2n_stuffer.h"
 #include "testlib/s2n_testlib.h"
+#include "tls/s2n_alerts.h"
 #include "tls/s2n_config.h"
 #include "tls/s2n_connection.h"
 #include "tls/s2n_tls.h"
@@ -173,8 +174,8 @@ int main(int argc, char **argv)
         EXPECT_SUCCESS(s2n_server_renegotiation_info_extension.send(server_conn, &extension));
         EXPECT_SUCCESS(s2n_stuffer_write_uint8(&extension, 0));
 
-        EXPECT_FAILURE_WITH_ERRNO(s2n_server_renegotiation_info_extension.recv(client_conn, &extension),
-                S2N_ERR_NON_EMPTY_RENEGOTIATION_INFO);
+        EXPECT_FAILURE_WITH_ALERT(s2n_server_renegotiation_info_extension.recv(client_conn, &extension),
+                S2N_ERR_NON_EMPTY_RENEGOTIATION_INFO, S2N_TLS_ALERT_HANDSHAKE_FAILURE);
         EXPECT_EQUAL(client_conn->secure_renegotiation, 0);
 
         EXPECT_SUCCESS(s2n_stuffer_free(&extension));
@@ -199,8 +200,8 @@ int main(int argc, char **argv)
 
         EXPECT_SUCCESS(s2n_stuffer_write_uint8(&extension, 5));
 
-        EXPECT_FAILURE_WITH_ERRNO(s2n_server_renegotiation_info_extension.recv(client_conn, &extension),
-                S2N_ERR_NON_EMPTY_RENEGOTIATION_INFO);
+        EXPECT_FAILURE_WITH_ALERT(s2n_server_renegotiation_info_extension.recv(client_conn, &extension),
+                S2N_ERR_NON_EMPTY_RENEGOTIATION_INFO, S2N_TLS_ALERT_HANDSHAKE_FAILURE);
         EXPECT_EQUAL(client_conn->secure_renegotiation, 0);
 
         EXPECT_SUCCESS(s2n_stuffer_free(&extension));
