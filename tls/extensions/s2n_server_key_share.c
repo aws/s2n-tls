@@ -16,6 +16,7 @@
 #include "tls/extensions/s2n_server_key_share.h"
 
 #include "crypto/s2n_pq.h"
+#include "tls/s2n_alerts.h"
 #include "tls/s2n_security_policies.h"
 #include "tls/s2n_supported_group_preferences.h"
 #include "tls/s2n_tls.h"
@@ -382,14 +383,26 @@ int s2n_extensions_server_key_share_select(struct s2n_connection *conn)
     const struct s2n_ecc_named_curve *server_curve = conn->kex_params.server_ecc_evp_params.negotiated_curve;
     const struct s2n_kem_group *server_kem_group = conn->kex_params.server_kem_group_params.kem_group;
 
-    /* Boolean XOR check. When receiving the supported_groups extension, s2n server
-     * should (exclusively) set either server_curve or server_kem_group based on the
-     * set of mutually supported groups. If both server_curve and server_kem_group
-     * are NULL, it is because client and server do not share any mutually supported
-     * groups; key negotiation is not possible and the handshake should be aborted
-     * without sending HRR. (The case of both being non-NULL should never occur, and
-     * is an error.) */
-    POSIX_ENSURE((server_curve == NULL) != (server_kem_group == NULL), S2N_ERR_INVALID_SUPPORTED_GROUP_STATE);
+    /* When receiving the supported_groups extension, s2n server should (exclusively)
+     * set either server_curve or server_kem_group based on the set of mutually
+     * supported groups. If both server_curve and server_kem_group are NULL, it is
+     * because client and server do not share any mutually supported groups; key
+     * negotiation is not possible and the handshake should be aborted without
+     * sending HRR.
+     *
+     *= https://www.rfc-editor.org/rfc/rfc8446#section-4.1.1
+     *# If there is no overlap between the received
+     *# "supported_groups" and the groups supported by the server, then the
+     *# server MUST abort the handshake with a "handshake_failure" or an
+     *# "insufficient_security" alert.
+     */
+    if (server_curve == NULL && server_kem_group == NULL) {
+        POSIX_GUARD(s2n_queue_reader_handshake_failure_alert(conn));
+        POSIX_BAIL(S2N_ERR_NO_MUTUALLY_SUPPORTED_GROUP);
+    }
+
+    /* The case of both being non-NULL should never occur, and is an error. */
+    POSIX_ENSURE(server_curve == NULL || server_kem_group == NULL, S2N_ERR_INVALID_SUPPORTED_GROUP_STATE);
 
     const struct s2n_security_policy *policy = NULL;
     POSIX_GUARD(s2n_connection_get_security_policy(conn, &policy));

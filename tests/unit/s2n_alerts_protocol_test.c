@@ -198,6 +198,7 @@ int main(int argc, char **argv)
             /* handshake errors without blinding */
             S2N_ERR_CANCELLED,
             S2N_ERR_CIPHER_NOT_SUPPORTED,
+            S2N_ERR_NO_MUTUALLY_SUPPORTED_GROUP,
             /* handshake errors with blinding */
             S2N_ERR_PROTOCOL_DOWNGRADE_DETECTED,
             S2N_ERR_CERT_INVALID_HOSTNAME,
@@ -214,6 +215,23 @@ int main(int argc, char **argv)
         DEFER_CLEANUP(struct s2n_config *untrusted_config = s2n_config_new(),
                 s2n_config_ptr_free);
         EXPECT_OK(s2n_config_set_tls12_security_policy(untrusted_config));
+
+        /* Security policies with no groups in common */
+        const struct s2n_ecc_named_curve *const p256_only[] = { &s2n_ecc_curve_secp256r1 };
+        const struct s2n_ecc_named_curve *const p384_only[] = { &s2n_ecc_curve_secp384r1 };
+        const struct s2n_ecc_preferences p256_only_preferences = {
+            .count = s2n_array_len(p256_only),
+            .ecc_curves = p256_only,
+        };
+        const struct s2n_ecc_preferences p384_only_preferences = {
+            .count = s2n_array_len(p384_only),
+            .ecc_curves = p384_only,
+        };
+        struct s2n_security_policy p256_only_policy = *config->security_policy;
+        p256_only_policy.kem_preferences = &kem_preferences_null;
+        p256_only_policy.ecc_preferences = &p256_only_preferences;
+        struct s2n_security_policy p384_only_policy = p256_only_policy;
+        p384_only_policy.ecc_preferences = &p384_only_preferences;
 
         for (size_t i = 0; i < s2n_array_len(test_errors); i++) {
             DEFER_CLEANUP(struct s2n_connection *server = s2n_connection_new(S2N_SERVER),
@@ -254,6 +272,29 @@ int main(int argc, char **argv)
 
                     EXPECT_FAILURE_WITH_ERRNO(s2n_negotiate_test_server_and_client(server, client),
                             S2N_ERR_CIPHER_NOT_SUPPORTED);
+                    break;
+                case S2N_ERR_NO_MUTUALLY_SUPPORTED_GROUP:
+                    /* Error triggered if the client offers no group that the server supports.
+                     *
+                     *= https://www.rfc-editor.org/rfc/rfc8446#section-4.1.1
+                     *= type=test
+                     *# If there is no overlap between the received
+                     *# "supported_groups" and the groups supported by the server, then the
+                     *# server MUST abort the handshake with a "handshake_failure" or an
+                     *# "insufficient_security" alert.
+                     */
+                    server->security_policy_override = &p256_only_policy;
+                    client->security_policy_override = &p384_only_policy;
+
+                    EXPECT_FAILURE_WITH_ALERT(s2n_negotiate_test_server_and_client(server, client),
+                            S2N_ERR_NO_MUTUALLY_SUPPORTED_GROUP, S2N_TLS_ALERT_HANDSHAKE_FAILURE);
+
+                    /* The client must not be made to wait for the alert:
+                     * the failure depends only on the plaintext ClientHello.
+                     */
+                    EXPECT_EQUAL(s2n_connection_get_delay(server), 0);
+
+                    expected_alert = S2N_TLS_ALERT_HANDSHAKE_FAILURE;
                     break;
                 case S2N_ERR_PROTOCOL_DOWNGRADE_DETECTED:
                     /* Remove TLS1.3 support before the ClientHello by setting

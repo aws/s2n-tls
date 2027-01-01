@@ -45,7 +45,7 @@ int main()
         EXPECT_NULL(server_conn->kex_params.server_kem_group_params.kem_group);
 
         EXPECT_FAILURE_WITH_ERRNO(s2n_extensions_server_key_share_select(server_conn),
-                S2N_ERR_INVALID_SUPPORTED_GROUP_STATE);
+                S2N_ERR_NO_MUTUALLY_SUPPORTED_GROUP);
 
         EXPECT_NULL(server_conn->kex_params.server_ecc_evp_params.negotiated_curve);
         EXPECT_NULL(server_conn->kex_params.server_kem_group_params.kem_group);

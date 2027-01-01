@@ -1440,6 +1440,7 @@ S2N_CLEANUP_RESULT s2n_connection_apply_error_blinding(struct s2n_connection **c
         case S2N_ERR_PROTOCOL_VERSION_UNSUPPORTED:
         case S2N_ERR_CONFIG_NULL_BEFORE_CH_CALLBACK:
         case S2N_ERR_MISSING_CLIENT_CERT:
+        case S2N_ERR_NO_MUTUALLY_SUPPORTED_GROUP:
             RESULT_GUARD(s2n_connection_set_closed(*conn));
             break;
         default:
