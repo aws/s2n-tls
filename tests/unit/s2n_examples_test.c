@@ -16,8 +16,10 @@
 #include "testlib/s2n_examples.h"
 
 #include <pthread.h>
+#include <signal.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 #include "s2n_test.h"
 #include "testlib/s2n_testlib.h"
@@ -26,6 +28,7 @@
 #define S2N_TEST_RECORD_COUNT      200
 #define S2N_TEST_BYTES_TO_SEND     (S2N_DEFAULT_FRAGMENT_LENGTH * S2N_TEST_RECORD_COUNT)
 #define S2N_TEST_LAST_SEQ_NUM_BYTE (S2N_TLS_SEQUENCE_NUM_LEN - 1)
+#define S2N_TEST_CHILD_TIMEOUT_SEC 300
 
 typedef int (*s2n_io_fn)(struct s2n_connection *conn, uint8_t *buffer, size_t buffer_size);
 struct s2n_test_thread_input {
@@ -211,6 +214,19 @@ static S2N_RESULT s2n_test_example_recv_echo(struct s2n_connection *conn,
 }
 
 typedef S2N_RESULT (*s2n_test_scenario)(struct s2n_connection *conn, struct s2n_blob *input);
+
+static S2N_RESULT s2n_test_wait_for_child(pid_t pid, const char *name)
+{
+    int status = 0;
+    RESULT_ENSURE_EQ(waitpid(pid, &status, 0), pid);
+    if (WIFSIGNALED(status)) {
+        int sig = WTERMSIG(status);
+        fprintf(stderr, "%s process killed by signal %d%s\n", name, sig,
+                (sig == SIGALRM) ? " (timed out)" : "");
+    }
+    RESULT_ENSURE_EQ(status, EXIT_SUCCESS);
+    return S2N_RESULT_OK;
+}
 static S2N_RESULT s2n_run_self_talk_test(s2n_test_scenario scenario_fn)
 {
     struct s2n_cert_chain_and_key *chain_and_key = NULL;
@@ -228,10 +244,14 @@ static S2N_RESULT s2n_run_self_talk_test(s2n_test_scenario scenario_fn)
     RESULT_GUARD(s2n_get_public_random_data(&input));
 
     DEFER_CLEANUP(struct s2n_test_io_pair io_pair = { 0 }, s2n_io_pair_close);
-    RESULT_GUARD_POSIX(s2n_io_pair_init_non_blocking(&io_pair));
+    /* Use blocking sockets. The examples retry in a loop when blocked, so with
+     * non-blocking sockets the threads spin and use up CPU.
+     */
+    RESULT_GUARD_POSIX(s2n_io_pair_init(&io_pair));
 
     pid_t client_pid = fork();
     if (client_pid == 0) {
+        alarm(S2N_TEST_CHILD_TIMEOUT_SEC);
         /* Suppress stdout when running the examples.
          * This only affects the new client process.
          */
@@ -257,6 +277,7 @@ static S2N_RESULT s2n_run_self_talk_test(s2n_test_scenario scenario_fn)
 
     pid_t server_pid = fork();
     if (server_pid == 0) {
+        alarm(S2N_TEST_CHILD_TIMEOUT_SEC);
         /* Suppress stdout when running the examples.
          * This only affects the new server process.
          */
@@ -279,11 +300,13 @@ static S2N_RESULT s2n_run_self_talk_test(s2n_test_scenario scenario_fn)
         exit(EXIT_SUCCESS);
     }
 
-    int status = 0;
-    RESULT_ENSURE_EQ(waitpid(client_pid, &status, 0), client_pid);
-    RESULT_ENSURE_EQ(status, EXIT_SUCCESS);
-    RESULT_ENSURE_EQ(waitpid(server_pid, &status, 0), server_pid);
-    RESULT_ENSURE_EQ(status, EXIT_SUCCESS);
+    /* The parent doesn't use the sockets. Close its copies so that if one child
+     * exits early, its peer sees the connection close instead of blocking forever.
+     */
+    RESULT_GUARD_POSIX(s2n_io_pair_close(&io_pair));
+
+    RESULT_GUARD(s2n_test_wait_for_child(client_pid, "client"));
+    RESULT_GUARD(s2n_test_wait_for_child(server_pid, "server"));
 
     EXPECT_SUCCESS(s2n_cert_chain_and_key_free(chain_and_key));
     EXPECT_SUCCESS(s2n_config_free(config));
