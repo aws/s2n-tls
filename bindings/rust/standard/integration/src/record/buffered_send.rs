@@ -61,36 +61,35 @@ fn record_model(
     fragment: u16,
     send_buffer: usize,
 ) -> u16 {
-    /// `S2N_TLS13_ENCRYPTION_OVERHEAD_SIZE`: the maximum AEAD expansion s2n
-    /// pessimistically reserves per RFC 8446 5.2, even though real ciphers use less.
-    const TLS13_MAX_ENCRYPTION_OVERHEAD: u16 = 255;
-    /// `S2N_TLS12_ENCRYPTION_OVERHEAD_SIZE`: the padding/expansion s2n pessimistically
-    /// reserves for a TLS 1.2 record.
-    const TLS12_MAX_ENCRYPTION_OVERHEAD: u16 = 1024;
-
     /// `S2N_TLS_CONTENT_TYPE_LENGTH`: the inner content type byte on TLS 1.3 records.
     const CONTENT_TYPE_LEN: u16 = 1;
 
     assert!(fragment <= MAX_FRAGMENT_LEN);
     let mut plaintext_payload = fragment;
 
-    // Step 1: if a custom send buffer is configured, s2n checks it against aggressively
-    // pessimistic assumptions about record sizing, instead of using the actual
-    // negotiated parameters.
-    //
-    let rfc_allowed_record_size = {
-        let pessimistic_encryption_overhead = if protocol == Version::TLS13 {
-            CONTENT_TYPE_LEN + TLS13_MAX_ENCRYPTION_OVERHEAD
-        } else {
-            TLS12_MAX_ENCRYPTION_OVERHEAD
-        };
-        (plaintext_payload + pessimistic_encryption_overhead + RECORD_HEADER_SIZE as u16) as usize
+    // Step 1: if the send buffer is too small for a full record, s2n shrinks the
+    // fragment. The handshake is complete, so s2n uses the actual overhead of the
+    // negotiated cipher, including a full block of worst-case CBC padding.
+    let max_cipher_overhead = match cipher_suite {
+        // tag (16)
+        CipherSuite::TLS_AES_128_GCM_SHA256 => 16,
+        // HMAC digest (32) + padding-length byte (1) + explicit IV (16) + block (16)
+        CipherSuite::TLS_RSA_WITH_AES_128_CBC_SHA_256 => 32 + 1 + 16 + 16,
     };
+    let content_type_overhead = if protocol == Version::TLS13 {
+        CONTENT_TYPE_LEN
+    } else {
+        0
+    };
+    let max_record_size = (plaintext_payload
+        + max_cipher_overhead
+        + content_type_overhead
+        + RECORD_HEADER_SIZE as u16) as usize;
 
-    if send_buffer < rfc_allowed_record_size {
+    if send_buffer < max_record_size {
         // decrease the plaintext payload, because it's possible that it wouldn't
         // fit in the buffer when encrypted
-        let overflow = rfc_allowed_record_size - send_buffer;
+        let overflow = max_record_size - send_buffer;
         plaintext_payload -= overflow as u16;
     }
 
@@ -377,9 +376,6 @@ fn buffered_send_with_small_records() {
 
 /// If the send buffer is smaller than the configured record size, then s2n-tls
 /// will resort to sending small records that fit in the send buffer.
-///
-/// This record sizing is currently very pessimistic.
-/// https://github.com/aws/s2n-tls/issues/6059
 #[test]
 fn small_buffer_override_large_records() {
     required_capability(&[Capability::Tls13], || {
@@ -392,7 +388,7 @@ fn small_buffer_override_large_records() {
             MAX_FRAGMENT_LEN,
             MIN_SEND_BUFFER,
         );
-        assert_eq!(expected_record, 790);
+        assert_eq!(expected_record, 1_029);
         assert!(behavior.records_equal(expected_record));
         assert!(behavior.writes_equal(expected_record as usize + RECORD_HEADER_SIZE));
     });
@@ -408,7 +404,7 @@ fn small_buffer_override_large_records() {
             MAX_FRAGMENT_LEN,
             MIN_SEND_BUFFER,
         );
-        assert_eq!(expected_record, 64);
+        assert_eq!(expected_record, 1_024);
         assert!(behavior.records_equal(expected_record));
         assert!(behavior.writes_equal(expected_record as usize + RECORD_HEADER_SIZE));
     }
