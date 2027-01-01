@@ -366,6 +366,11 @@ static int s2n_server_key_share_recv(struct s2n_connection *conn, struct s2n_stu
         POSIX_BAIL(S2N_ERR_ECDHE_UNSUPPORTED_CURVE);
     }
 
+    /* RFC 9846 Section 4.3 forbids trailing data after the structure in an extension.
+     * Checking here covers both the ServerHello and HelloRetryRequest forms of the extension.
+     */
+    POSIX_ENSURE(s2n_stuffer_data_available(extension) == 0, S2N_ERR_BAD_KEY_SHARE);
+
     return S2N_SUCCESS;
 }
 

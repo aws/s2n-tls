@@ -1928,6 +1928,7 @@ int main(int argc, char **argv)
 
         /* Server receives ClientHello 1 */
         EXPECT_SUCCESS(s2n_client_hello_recv(server_conn));
+        EXPECT_OK(s2n_conn_choose_state_machine(server_conn, S2N_TLS13));
         EXPECT_SUCCESS(s2n_set_connection_hello_retry_flags(server_conn));
 
         /* Server sends HelloRetryRequest */

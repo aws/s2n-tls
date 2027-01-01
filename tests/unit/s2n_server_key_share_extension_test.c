@@ -325,6 +325,54 @@ int main(int argc, char **argv)
             EXPECT_SUCCESS(s2n_connection_free(client_conn));
         };
 
+        /* Test that trailing data after the key share is rejected */
+        {
+            const char *p256 = "001700410474cfd75c0ab7b57247761a277e1c92b5810dacb251bb758f43e9d15aaf292c4a2be43e886425ba55653ebb7a4f32fe368bacce3df00c618645cf1eb646f22552";
+            const uint8_t trailing_data[] = { 0xDE, 0xAD, 0xBE, 0xEF };
+            const uint32_t trailing_sizes[] = { 0, 1, sizeof(trailing_data) };
+
+            /* A HelloRetryRequest only contains the selected group */
+            const uint32_t hello_retry_size = sizeof(uint16_t);
+
+            for (size_t i = 0; i < s2n_array_len(trailing_sizes); i++) {
+                for (size_t is_hello_retry = 0; is_hello_retry <= 1; is_hello_retry++) {
+                    DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT),
+                            s2n_connection_ptr_free);
+                    EXPECT_NOT_NULL(client_conn);
+                    EXPECT_SUCCESS(s2n_connection_set_cipher_preferences(client_conn, "20240503"));
+                    EXPECT_SUCCESS(s2n_connection_set_all_protocol_versions(client_conn, S2N_TLS13));
+
+                    client_conn->kex_params.client_ecc_evp_params.negotiated_curve = &s2n_ecc_curve_secp256r1;
+                    EXPECT_SUCCESS(s2n_ecc_evp_generate_ephemeral_key(&client_conn->kex_params.client_ecc_evp_params));
+
+                    DEFER_CLEANUP(struct s2n_stuffer key_share = { 0 }, s2n_stuffer_free);
+                    EXPECT_OK(s2n_stuffer_alloc_from_hex(&key_share, p256));
+
+                    uint32_t key_share_size = s2n_stuffer_data_available(&key_share);
+                    if (is_hello_retry) {
+                        key_share_size = hello_retry_size;
+                        EXPECT_MEMCPY_SUCCESS(client_conn->handshake_params.server_random,
+                                hello_retry_req_random, S2N_TLS_RANDOM_DATA_LEN);
+                        EXPECT_SUCCESS(s2n_set_connection_hello_retry_flags(client_conn));
+                        EXPECT_SUCCESS(s2n_set_hello_retry_required(client_conn));
+                        EXPECT_TRUE(s2n_is_hello_retry_message(client_conn));
+                    }
+
+                    DEFER_CLEANUP(struct s2n_stuffer extension_stuffer = { 0 }, s2n_stuffer_free);
+                    EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&extension_stuffer, 0));
+                    EXPECT_SUCCESS(s2n_stuffer_copy(&key_share, &extension_stuffer, key_share_size));
+                    EXPECT_SUCCESS(s2n_stuffer_write_bytes(&extension_stuffer, trailing_data, trailing_sizes[i]));
+
+                    if (trailing_sizes[i] == 0) {
+                        EXPECT_SUCCESS(s2n_server_key_share_extension.recv(client_conn, &extension_stuffer));
+                    } else {
+                        EXPECT_FAILURE_WITH_ERRNO(s2n_server_key_share_extension.recv(client_conn, &extension_stuffer),
+                                S2N_ERR_BAD_KEY_SHARE);
+                    }
+                }
+            }
+        };
+
         /* Test failure for receiving p256 key share for client configured p384 key share */
         {
             struct s2n_stuffer extension_stuffer = { 0 };
