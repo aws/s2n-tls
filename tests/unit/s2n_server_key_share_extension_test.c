@@ -506,6 +506,49 @@ int main(int argc, char **argv)
             EXPECT_SUCCESS(s2n_connection_free(server_conn));
             EXPECT_SUCCESS(s2n_connection_free(client_conn));
         };
+
+        /* If the HelloRetryRequest did not include a key_share extension, the ServerHello
+         * can select any group that the client sent a key share for. */
+        {
+            DEFER_CLEANUP(struct s2n_connection *server_conn = s2n_connection_new(S2N_SERVER),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(server_conn);
+            DEFER_CLEANUP(struct s2n_connection *client_conn = s2n_connection_new(S2N_CLIENT),
+                    s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(client_conn);
+
+            const struct s2n_ecc_preferences *ecc_preferences = NULL;
+            EXPECT_SUCCESS(s2n_connection_get_ecc_preferences(client_conn, &ecc_preferences));
+            EXPECT_NOT_NULL(ecc_preferences);
+            const struct s2n_ecc_named_curve *curve = ecc_preferences->ecc_curves[0];
+
+            /* The client sent a key share for the curve in both ClientHellos */
+            client_conn->kex_params.client_ecc_evp_params.negotiated_curve = curve;
+            EXPECT_SUCCESS(s2n_ecc_evp_generate_ephemeral_key(&client_conn->kex_params.client_ecc_evp_params));
+
+            /* The server selects the curve in the ServerHello */
+            server_conn->kex_params.server_ecc_evp_params.negotiated_curve = curve;
+            server_conn->kex_params.client_ecc_evp_params.negotiated_curve = curve;
+            EXPECT_SUCCESS(s2n_ecc_evp_generate_ephemeral_key(&server_conn->kex_params.client_ecc_evp_params));
+            DEFER_CLEANUP(struct s2n_stuffer key_share_extension = { 0 }, s2n_stuffer_free);
+            EXPECT_SUCCESS(s2n_stuffer_growable_alloc(&key_share_extension, 0));
+            EXPECT_SUCCESS(s2n_server_key_share_extension.send(server_conn, &key_share_extension));
+
+            /* The client is receiving the ServerHello after a HelloRetryRequest that did not select a group */
+            EXPECT_SUCCESS(s2n_connection_set_all_protocol_versions(client_conn, S2N_TLS13));
+            EXPECT_OK(s2n_conn_choose_state_machine(client_conn, S2N_TLS13));
+            client_conn->handshake.handshake_type = NEGOTIATED | HELLO_RETRY_REQUEST;
+            client_conn->handshake.message_number = 3;
+            EXPECT_EQUAL(s2n_conn_get_current_message_type(client_conn), SERVER_HELLO);
+            EXPECT_TRUE(s2n_is_hello_retry_handshake(client_conn));
+            EXPECT_NULL(client_conn->kex_params.server_ecc_evp_params.negotiated_curve);
+            EXPECT_NULL(client_conn->kex_params.server_kem_group_params.kem_group);
+
+            EXPECT_SUCCESS(s2n_server_key_share_extension.recv(client_conn, &key_share_extension));
+            EXPECT_EQUAL(s2n_stuffer_data_available(&key_share_extension), 0);
+            EXPECT_EQUAL(client_conn->kex_params.server_ecc_evp_params.negotiated_curve, curve);
+            EXPECT_NOT_NULL(client_conn->kex_params.server_ecc_evp_params.evp_pkey);
+        };
         EXPECT_SUCCESS(s2n_disable_tls13_in_test());
     };
 

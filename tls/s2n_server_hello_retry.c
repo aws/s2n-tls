@@ -72,8 +72,11 @@ int s2n_server_hello_retry_recv(struct s2n_connection *conn)
     const struct s2n_kem_group *server_preferred_kem_group = conn->kex_params.server_kem_group_params.kem_group;
     const struct s2n_kem_group *client_preferred_kem_group = conn->kex_params.client_kem_group_params.kem_group;
 
-    /* Boolean XOR check: exactly one of {named_curve, kem_group} should be non-null. */
-    POSIX_ENSURE((named_curve != NULL) != (server_preferred_kem_group != NULL), S2N_ERR_INVALID_HELLO_RETRY);
+    /* The key_share extension is optional in a HelloRetryRequest. If it was received,
+     * exactly one of {named_curve, kem_group} is non-null. Otherwise, both are null.
+     */
+    bool key_share_received = (named_curve != NULL) || (server_preferred_kem_group != NULL);
+    POSIX_ENSURE(named_curve == NULL || server_preferred_kem_group == NULL, S2N_ERR_INVALID_HELLO_RETRY);
 
     /**
      *= https://www.rfc-editor.org/rfc/rfc8446#4.2.8
@@ -122,8 +125,13 @@ int s2n_server_hello_retry_recv(struct s2n_connection *conn)
      *# "illegal_parameter" alert if the HelloRetryRequest would not result
      *# in any change in the ClientHello.
      **/
-    POSIX_ENSURE(new_key_share_requested, S2N_ERR_INVALID_HELLO_RETRY);
-    POSIX_ENSURE(selected_group_in_supported_groups, S2N_ERR_INVALID_HELLO_RETRY);
+    if (key_share_received) {
+        POSIX_ENSURE(new_key_share_requested, S2N_ERR_INVALID_HELLO_RETRY);
+        POSIX_ENSURE(selected_group_in_supported_groups, S2N_ERR_INVALID_HELLO_RETRY);
+    } else {
+        /* Without a new key share, the cookie is the only change to the ClientHello */
+        POSIX_ENSURE(conn->cookie.size > 0, S2N_ERR_INVALID_HELLO_RETRY);
+    }
 
     /* Update transcript hash */
     POSIX_GUARD(s2n_server_hello_retry_recreate_transcript(conn));
