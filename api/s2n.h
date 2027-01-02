@@ -883,13 +883,11 @@ S2N_API extern int s2n_config_set_verification_ca_location(struct s2n_config *co
  * system certificates. To completely override these certificates, call
  * `s2n_config_wipe_trust_store()` before calling this function.
  *
- * @note This API uses the s2n-tls PEM parsing implementation, which is more strict than typical
- * libcrypto implementations such as OpenSSL. An error is returned if any unexpected data is
- * encountered while parsing `pem`. This allows applications to be made aware of any malformed
- * certificates rather than attempt to negotiate with a partial trust store. However, some PEMs may
- * need to be loaded that are not under control of the application, such as system trust stores. In
- * this case, `s2n_config_set_verification_ca_location()` may be used, which performs more widely
- * compatible and permissive parsing from the linked libcrypto.
+ * @note s2n-tls parses the PEM structure and uses the linked libcrypto to decode the base64 body.
+ * Acceptance of malformed base64 padding depends on the linked libcrypto. For example, with
+ * OpenSSL 3.0.2, an interior `=` can be accepted if the decoded bytes still form a valid certificate.
+ * For PEM files outside the application's control, such as system trust stores, use
+ * `s2n_config_set_verification_ca_location()` for the more permissive PEM parsing provided by libcrypto.
  *
  * @param config The configuration object being updated
  * @param pem The string value of the PEM certificate.
