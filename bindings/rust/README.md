@@ -25,7 +25,7 @@ See [s2n-tls-sys](https://github.com/aws/s2n-tls/blob/main/bindings/rust/s2n-tls
 
 ## Windows
 
-The rust bindings are supported on Windows through the [MSYS2](https://www.msys2.org/) environment with a MinGW toolchain. Use a GNU Rust target rather than an MSVC target: `x86_64-pc-windows-gnu` for the `UCRT64`/`MINGW64` environments, or `x86_64-pc-windows-gnullvm` for the `CLANG64` environment. The MSVC toolchain (`*-pc-windows-msvc`) is not supported.
+The rust bindings are supported on Windows through the [MSYS2](https://www.msys2.org/) environment with a MinGW toolchain. Use a GNU Rust target rather than an MSVC target: `x86_64-pc-windows-gnu` for the `UCRT64` environment, or `x86_64-pc-windows-gnullvm` for the `CLANG64` environment. The MSVC toolchain (`*-pc-windows-msvc`) is not supported.
 
 On Windows, AWS-LC is the only supported libcrypto. The bindings link against AWS-LC through the `aws-lc-rs` crate (which builds AWS-LC from source), so no separate libcrypto needs to be installed.
 

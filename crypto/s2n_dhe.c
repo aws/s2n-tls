@@ -284,7 +284,7 @@ int s2n_dh_params_to_p_g_Ys(struct s2n_dh_params *server_dh_params, struct s2n_s
 int s2n_dh_compute_shared_secret_as_client(struct s2n_dh_params *server_dh_params, struct s2n_stuffer *Yc_out,
         struct s2n_blob *shared_key)
 {
-    struct s2n_dh_params client_params = { 0 };
+    DEFER_CLEANUP(struct s2n_dh_params client_params = { 0 }, s2n_dh_params_free);
     uint8_t *client_pub_key = NULL;
     uint16_t client_pub_key_size = 0;
     int shared_key_size = 0;
@@ -300,7 +300,6 @@ int s2n_dh_compute_shared_secret_as_client(struct s2n_dh_params *server_dh_param
     int client_pub_key_num_bytes = BN_num_bytes(client_pub_key_bn);
     if (client_pub_key_num_bytes < 0 || client_pub_key_num_bytes > UINT16_MAX) {
         POSIX_GUARD(s2n_free(shared_key));
-        POSIX_GUARD(s2n_dh_params_free(&client_params));
         POSIX_BAIL(S2N_ERR_DH_WRITING_PUBLIC_KEY);
     }
     client_pub_key_size = client_pub_key_num_bytes;
@@ -308,13 +307,11 @@ int s2n_dh_compute_shared_secret_as_client(struct s2n_dh_params *server_dh_param
     client_pub_key = s2n_stuffer_raw_write(Yc_out, client_pub_key_size);
     if (client_pub_key == NULL) {
         POSIX_GUARD(s2n_free(shared_key));
-        POSIX_GUARD(s2n_dh_params_free(&client_params));
         POSIX_BAIL(S2N_ERR_DH_WRITING_PUBLIC_KEY);
     }
 
     if (BN_bn2bin(client_pub_key_bn, client_pub_key) != client_pub_key_size) {
         POSIX_GUARD(s2n_free(shared_key));
-        POSIX_GUARD(s2n_dh_params_free(&client_params));
         POSIX_BAIL(S2N_ERR_DH_COPYING_PUBLIC_KEY);
     }
 
@@ -324,13 +321,10 @@ int s2n_dh_compute_shared_secret_as_client(struct s2n_dh_params *server_dh_param
     shared_key_size = DH_compute_key(shared_key->data, server_pub_key_bn, client_params.dh);
     if (shared_key_size < 0) {
         POSIX_GUARD(s2n_free(shared_key));
-        POSIX_GUARD(s2n_dh_params_free(&client_params));
         POSIX_BAIL(S2N_ERR_DH_SHARED_SECRET);
     }
 
     s2n_dh_pad_shared_secret(shared_key, shared_key_size, server_dh_params_size);
-
-    POSIX_GUARD(s2n_dh_params_free(&client_params));
 
     return S2N_SUCCESS;
 }

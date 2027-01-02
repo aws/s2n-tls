@@ -357,6 +357,7 @@ int s2n_offered_psk_list_choose_psk(struct s2n_offered_psk_list *psk_list, struc
         POSIX_GUARD_RESULT(s2n_validate_ticket_freshness(psk_list->conn, psk, &state));
         /* apply the PSK to the connection */
         POSIX_GUARD_RESULT(s2n_resumption_state_tls13_apply(&state, psk_list->conn, &ticket_stuffer.blob));
+        POSIX_GUARD_RESULT(s2n_resume_client_auth_state_check(psk_list->conn));
     }
 
     struct s2n_psk *chosen_psk = NULL;

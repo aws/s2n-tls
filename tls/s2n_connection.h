@@ -114,6 +114,8 @@ struct s2n_connection {
 
     /* Connection successfully set a ticket on the connection */
     unsigned set_session : 1;
+    /* The kx hint from this handshake was already offered to the store_kx_hint callback */
+    unsigned kx_hint_stored : 1;
 
     /* Buffer multiple records before flushing them.
      * This allows multiple records to be written with one socket send. */
@@ -226,6 +228,8 @@ struct s2n_connection {
 
     /* Contains parameters needed to negotiate a shared secret */
     struct s2n_kex_parameters kex_params;
+    /* IANA value of the kx hint group, or 0 if there is no kx hint */
+    uint16_t kx_hint;
 
     /* Contains parameters needed during the handshake phase */
     struct s2n_handshake_parameters handshake_params;

@@ -69,9 +69,9 @@
 +    //}
  
      /* Check the maximum amount that could theoretically be padding */
-@@ -93,8 +120,9 @@
- 
+@@ -94,8 +121,9 @@
      uint32_t cutoff = check - padding_length;
+     /* This is constant-time computation at the C source level only */
 -    for (size_t i = 0, j = decrypted->size - 1 - check; i < check && j < decrypted->size; i++, j++) {
 -        uint8_t mask = ~(0xff << ((i >= cutoff) * 8));
 -        mismatches |= (decrypted->data[j] ^ padding_length) & mask;

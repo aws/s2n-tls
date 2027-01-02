@@ -165,6 +165,11 @@ impl Connection {
         self.connection.as_ptr()
     }
 
+    /// A `&self` variant of [`Self::as_ptr`], for read-only FFI calls in sibling modules.
+    pub(crate) fn as_ptr_shared(&self) -> *mut s2n_connection {
+        self.connection.as_ptr()
+    }
+
     /// Returns the underlying `s2n_tls_sys::s2n_connection` pointer associated with the
     /// `Connection`.
     ///
@@ -1479,6 +1484,31 @@ impl Connection {
         unsafe {
             let chain_handle = CertificateChainHandle::allocate()?;
             s2n_connection_get_peer_cert_chain(
+                self.connection.as_ptr(),
+                chain_handle.cert.as_ptr(),
+            )
+            .into_result()
+            .map(|_| ())?;
+            Ok(CertificateChain::from_allocated(chain_handle))
+        }
+    }
+
+    /// Returns the unverified peer certificate chain.
+    ///
+    /// Unlike [`peer_cert_chain`](Self::peer_cert_chain), this function does not require that
+    /// certificate validation has completed successfully. It can be called even after a failed
+    /// handshake to inspect the peer's certificate chain for diagnostic or logging purposes.
+    ///
+    /// # Warning
+    ///
+    /// The certificate chain returned by this function has NOT been validated. Callers must not
+    /// trust any information in the certificates without performing their own validation.
+    ///
+    /// Corresponds to [`s2n_connection_get_unverified_peer_cert_chain`].
+    pub fn unverified_peer_cert_chain(&self) -> Result<CertificateChain<'static>, Error> {
+        unsafe {
+            let chain_handle = CertificateChainHandle::allocate()?;
+            s2n_connection_get_unverified_peer_cert_chain(
                 self.connection.as_ptr(),
                 chain_handle.cert.as_ptr(),
             )

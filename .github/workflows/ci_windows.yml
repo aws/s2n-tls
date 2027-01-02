@@ -24,9 +24,6 @@ jobs:
           - sys: ucrt64
             pkg-prefix: mingw-w64-ucrt-x86_64
             env-path: /ucrt64
-          - sys: mingw64
-            pkg-prefix: mingw-w64-x86_64
-            env-path: /mingw64
           - sys: clang64
             pkg-prefix: mingw-w64-clang-x86_64
             env-path: /clang64
@@ -102,10 +99,6 @@ jobs:
             pkg-prefix: mingw-w64-ucrt-x86_64
             env-path: /ucrt64
             rust-host: x86_64-pc-windows-gnu
-          - sys: mingw64
-            pkg-prefix: mingw-w64-x86_64
-            env-path: /mingw64
-            rust-host: x86_64-pc-windows-gnu
           - sys: clang64
             pkg-prefix: mingw-w64-clang-x86_64
             env-path: /clang64
@@ -132,6 +125,7 @@ jobs:
             ${{matrix.pkg-prefix}}-rustup
             make
             git
+            perl
             diffutils
             jq
 

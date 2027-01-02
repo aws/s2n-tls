@@ -100,11 +100,17 @@ static int s2n_generate_default_ecc_key_share(struct s2n_connection *conn, struc
          **/
         client_params->negotiated_curve = server_curve;
     } else {
-        /* The standalone share always uses the most preferred curve.
-         * The optimization below never changes which curve is
-         * offered, only whether a key has to be generated for it.
+        /* The standalone share uses the kx hint if it is a curve we support,
+         * and otherwise the most preferred curve. The optimization below never
+         * changes which curve is offered, only whether a key has to be generated for it.
          */
         client_params->negotiated_curve = ecc_pref->ecc_curves[0];
+        for (size_t i = 0; i < ecc_pref->count; i++) {
+            if (ecc_pref->ecc_curves[i]->iana_id == conn->kx_hint) {
+                client_params->negotiated_curve = ecc_pref->ecc_curves[i];
+                break;
+            }
+        }
 
         /* The PQ hybrid share is generated first and contains a classical ECDHE key.
          * If that key is already on the curve we want, reuse it instead of generating
@@ -124,7 +130,7 @@ static int s2n_generate_default_ecc_key_share(struct s2n_connection *conn, struc
         const struct s2n_ecc_named_curve *hybrid_curve = hybrid_ecc->negotiated_curve;
 
         if (client_params->evp_pkey == NULL && hybrid_curve && hybrid_ecc->evp_pkey != NULL
-                && hybrid_curve == ecc_pref->ecc_curves[0]) {
+                && hybrid_curve == client_params->negotiated_curve) {
             /*
              * Assigning evp_pkey is what skips the keygen: s2n_ecdhe_parameters_send
              * below only generates a key when evp_pkey is NULL, so it now just
@@ -228,6 +234,15 @@ static int s2n_generate_default_pq_key_share(struct s2n_connection *conn, struct
     } else {
         client_params->kem_group = s2n_kem_preferences_get_highest_priority_group(kem_pref);
         POSIX_ENSURE_REF(client_params->kem_group);
+
+        /* If the kx hint is a KEM group we support, send it instead */
+        for (size_t i = 0; i < kem_pref->tls13_kem_group_count; i++) {
+            const struct s2n_kem_group *kem_group = kem_pref->tls13_kem_groups[i];
+            if (kem_group->iana_id == conn->kx_hint && s2n_kem_group_is_available(kem_group)) {
+                client_params->kem_group = kem_group;
+                break;
+            }
+        }
     }
 
     POSIX_GUARD(s2n_generate_pq_key_share(out, client_params));

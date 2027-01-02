@@ -73,7 +73,7 @@ cmake3 --install build
 
 Windows is supported using the [MSYS2](https://www.msys2.org/) environment with a MinGW toolchain. Building with the MSVC toolchain is not currently supported.
 
-After installing MSYS2, open a MinGW shell (one of `UCRT64`, `MINGW64`, or `CLANG64`) and install the build dependencies. The package prefix depends on the environment you chose (`mingw-w64-ucrt-x86_64` for `UCRT64`, `mingw-w64-x86_64` for `MINGW64`, or `mingw-w64-clang-x86_64` for `CLANG64`):
+After installing MSYS2, open a MinGW shell (`UCRT64` or `CLANG64`) and install the build dependencies. The package prefix depends on the environment you chose (`mingw-w64-ucrt-x86_64` for `UCRT64` or `mingw-w64-clang-x86_64` for `CLANG64`):
 
 ```bash
 # example for the UCRT64 environment

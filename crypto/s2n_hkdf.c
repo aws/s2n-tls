@@ -211,15 +211,21 @@ static S2N_RESULT s2n_hkdf_kdf(struct s2n_hmac_state *hmac, s2n_hmac_algorithm a
         S2N_OSSL_PARAM_INT(OSSL_KDF_PARAM_MODE, mode),
         S2N_OSSL_PARAM_BLOB(OSSL_KDF_PARAM_KEY, key),
         S2N_OSSL_PARAM_BLOB(OSSL_KDF_PARAM_INFO, info),
-        S2N_OSSL_PARAM_BLOB(OSSL_KDF_PARAM_SALT, salt),
         /* Casting away the const is safe because providers are forbidden from
          * modifying any OSSL_PARAM value other than return_size.
          * Even the examples in the Openssl documentation cast const strings to
          * non-const void pointers when setting up OSSL_PARAMs.
          */
         S2N_OSSL_PARAM_STR(OSSL_KDF_PARAM_DIGEST, (void *) (uintptr_t) digest_name),
+        /* Keep the salt last, so that it can be dropped below */
+        S2N_OSSL_PARAM_BLOB(OSSL_KDF_PARAM_SALT, salt),
         OSSL_PARAM_END,
     };
+
+    /* Recent Openssl 3.x releases reject a NULL salt. No salt is the same as an empty salt. */
+    if (salt->size == 0) {
+        params[s2n_array_len(params) - 2] = OSSL_PARAM_construct_end();
+    }
 
     /* From the HKDF docs (https://docs.openssl.org/3.1/man7/EVP_KDF-HKDF/):
      * > When using EVP_KDF_HKDF_MODE_EXTRACT_ONLY the keylen parameter must equal

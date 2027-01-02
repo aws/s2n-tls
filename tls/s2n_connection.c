@@ -207,7 +207,7 @@ static int s2n_connection_free_managed_io(struct s2n_connection *conn)
 static int s2n_connection_wipe_io(struct s2n_connection *conn)
 {
 #ifndef _WIN32
-    if (s2n_connection_is_managed_corked(conn) && conn->recv) {
+    if (s2n_connection_is_managed_corked(conn) && conn->managed_recv_io && conn->recv) {
         POSIX_GUARD(s2n_socket_read_restore(conn));
     }
     if (s2n_connection_is_managed_corked(conn) && conn->send) {
@@ -1639,9 +1639,9 @@ uint8_t s2n_connection_get_protocol_version(const struct s2n_connection *conn)
 
 DEFINE_POINTER_CLEANUP_FUNC(struct s2n_cert_chain *, s2n_cert_chain_free);
 
-int s2n_connection_get_peer_cert_chain(const struct s2n_connection *conn, struct s2n_cert_chain_and_key *cert_chain_and_key)
+static int s2n_create_cert_chain_from_x509_stack(STACK_OF(X509) *certs, struct s2n_cert_chain_and_key *cert_chain_and_key)
 {
-    POSIX_ENSURE_REF(conn);
+    POSIX_ENSURE_REF(certs);
     POSIX_ENSURE_REF(cert_chain_and_key);
     POSIX_ENSURE_REF(cert_chain_and_key->cert_chain);
 
@@ -1653,20 +1653,11 @@ int s2n_connection_get_peer_cert_chain(const struct s2n_connection *conn, struct
     DEFER_CLEANUP(struct s2n_cert_chain *cert_chain = cert_chain_and_key->cert_chain, s2n_cert_chain_free_pointer);
     struct s2n_cert **insert = &cert_chain->head;
 
-    const struct s2n_x509_validator *validator = &conn->x509_validator;
-    POSIX_ENSURE_REF(validator);
-    POSIX_ENSURE(s2n_x509_validator_is_cert_chain_validated(validator), S2N_ERR_CERT_NOT_VALIDATED);
-
-    DEFER_CLEANUP(struct s2n_validated_cert_chain validated_cert_chain = { 0 }, s2n_x509_validator_validated_cert_chain_free);
-    POSIX_GUARD_RESULT(s2n_x509_validator_get_validated_cert_chain(validator, &validated_cert_chain));
-    STACK_OF(X509) *cert_chain_validated = validated_cert_chain.stack;
-    POSIX_ENSURE_REF(cert_chain_validated);
-
-    int cert_count = sk_X509_num(cert_chain_validated);
+    int cert_count = sk_X509_num(certs);
     POSIX_ENSURE_GTE(cert_count, 0);
 
     for (size_t cert_idx = 0; cert_idx < (size_t) cert_count; cert_idx++) {
-        X509 *cert = sk_X509_value(cert_chain_validated, cert_idx);
+        X509 *cert = sk_X509_value(certs, cert_idx);
         POSIX_ENSURE_REF(cert);
         DEFER_CLEANUP(uint8_t *cert_data = NULL, s2n_crypto_free);
         int cert_size = i2d_X509(cert, &cert_data);
@@ -1701,6 +1692,35 @@ int s2n_connection_get_peer_cert_chain(const struct s2n_connection *conn, struct
 
     ZERO_TO_DISABLE_DEFER_CLEANUP(cert_chain);
 
+    return S2N_SUCCESS;
+}
+
+int s2n_connection_get_peer_cert_chain(const struct s2n_connection *conn, struct s2n_cert_chain_and_key *cert_chain_and_key)
+{
+    POSIX_ENSURE_REF(conn);
+    POSIX_ENSURE_REF(cert_chain_and_key);
+    POSIX_ENSURE_REF(cert_chain_and_key->cert_chain);
+    POSIX_ENSURE(cert_chain_and_key->cert_chain->head == NULL, S2N_ERR_INVALID_ARGUMENT);
+
+    const struct s2n_x509_validator *validator = &conn->x509_validator;
+    POSIX_ENSURE(s2n_x509_validator_is_cert_chain_validated(validator), S2N_ERR_CERT_NOT_VALIDATED);
+
+    DEFER_CLEANUP(struct s2n_validated_cert_chain validated_cert_chain = { 0 }, s2n_x509_validator_validated_cert_chain_free);
+    POSIX_GUARD_RESULT(s2n_x509_validator_get_validated_cert_chain(validator, &validated_cert_chain));
+    POSIX_GUARD(s2n_create_cert_chain_from_x509_stack(validated_cert_chain.stack, cert_chain_and_key));
+    return S2N_SUCCESS;
+}
+
+int s2n_connection_get_unverified_peer_cert_chain(const struct s2n_connection *conn, struct s2n_cert_chain_and_key *cert_chain_and_key)
+{
+    POSIX_ENSURE_REF(conn);
+    POSIX_ENSURE_REF(cert_chain_and_key);
+    POSIX_ENSURE_REF(cert_chain_and_key->cert_chain);
+    POSIX_ENSURE(cert_chain_and_key->cert_chain->head == NULL, S2N_ERR_INVALID_ARGUMENT);
+
+    STACK_OF(X509) *certs = conn->x509_validator.cert_chain_from_wire;
+    POSIX_ENSURE(certs != NULL && sk_X509_num(certs) > 0, S2N_ERR_NO_CERT_FOUND);
+    POSIX_GUARD(s2n_create_cert_chain_from_x509_stack(certs, cert_chain_and_key));
     return S2N_SUCCESS;
 }
 
