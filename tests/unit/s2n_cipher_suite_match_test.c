@@ -1076,6 +1076,103 @@ int main(int argc, char **argv)
                 EXPECT_EQUAL(connection->secure->cipher_suite, &s2n_ecdhe_ecdsa_with_aes_128_cbc_sha256);
             };
 
+            /* Chacha20 boosting ignores client cipher suites that the server does not support,
+             * such as GREASE values (RFC 8701), and decides based on the client's most preferred
+             * cipher suite that is enabled in the server's policy.
+             */
+            {
+                static struct s2n_cipher_suite *test_cipher_suite_list[] = {
+                    /* Server's most preferred ciphersuite. Negotiated if chacha20 boosting is off. */
+                    &s2n_ecdhe_ecdsa_with_aes_128_cbc_sha256,
+                    /* Negotiated if chacha20 boosting is on. */
+                    &s2n_ecdhe_ecdsa_with_chacha20_poly1305_sha256,
+                };
+
+                cipher_preferences = (struct s2n_cipher_preferences){
+                    .count = s2n_array_len(test_cipher_suite_list),
+                    .suites = test_cipher_suite_list,
+                    .allow_chacha20_boosting = true,
+                };
+
+                /* Client prefers chacha20 after a GREASE value: chacha20 is negotiated */
+                {
+                    DEFER_CLEANUP(struct s2n_connection *connection = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+                    EXPECT_NOT_NULL(connection);
+                    connection->security_policy_override = &security_policy;
+                    connection->kex_params.server_ecc_evp_params.negotiated_curve = s2n_all_supported_curves_list[0];
+                    EXPECT_SUCCESS(s2n_connection_set_all_protocol_versions(connection, S2N_TLS12));
+                    EXPECT_SUCCESS(s2n_connection_set_config(connection, server_config));
+
+                    uint8_t wire[] = {
+                        /* GREASE: unknown to the server, must be ignored */
+                        0x0A,
+                        0x0A,
+                        /* Supported by s2n but not enabled in the server's policy, must be ignored */
+                        TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+                        /* Client's most preferred ciphersuite that the server's policy enables */
+                        TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+                        TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256,
+                    };
+                    uint8_t count = sizeof(wire) / S2N_TLS_CIPHER_SUITE_LEN;
+
+                    EXPECT_SUCCESS(s2n_set_cipher_as_tls_server(connection, wire, count));
+                    EXPECT_EQUAL(connection->secure->cipher_suite, &s2n_ecdhe_ecdsa_with_chacha20_poly1305_sha256);
+                };
+
+                /* Client prefers a non-chacha20 ciphersuite after a GREASE value: no boosting */
+                {
+                    DEFER_CLEANUP(struct s2n_connection *connection = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+                    EXPECT_NOT_NULL(connection);
+                    connection->security_policy_override = &security_policy;
+                    connection->kex_params.server_ecc_evp_params.negotiated_curve = s2n_all_supported_curves_list[0];
+                    EXPECT_SUCCESS(s2n_connection_set_all_protocol_versions(connection, S2N_TLS12));
+                    EXPECT_SUCCESS(s2n_connection_set_config(connection, server_config));
+
+                    uint8_t wire[] = {
+                        0x0A,
+                        0x0A,
+                        TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256,
+                        TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+                    };
+                    uint8_t count = sizeof(wire) / S2N_TLS_CIPHER_SUITE_LEN;
+
+                    EXPECT_SUCCESS(s2n_set_cipher_as_tls_server(connection, wire, count));
+                    EXPECT_EQUAL(connection->secure->cipher_suite, &s2n_ecdhe_ecdsa_with_aes_128_cbc_sha256);
+                };
+            };
+
+            /* Chacha20 boosting ignores a leading GREASE value for tls 1.3 */
+            {
+                DEFER_CLEANUP(struct s2n_connection *connection = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+                EXPECT_NOT_NULL(connection);
+
+                connection->security_policy_override = &security_policy;
+                connection->kex_params.server_ecc_evp_params.negotiated_curve = s2n_all_supported_curves_list[0];
+                EXPECT_SUCCESS(s2n_connection_set_all_protocol_versions(connection, S2N_TLS13));
+
+                static struct s2n_cipher_suite *test_cipher_suite_list[] = {
+                    &s2n_tls13_aes_128_gcm_sha256,
+                    &s2n_tls13_chacha20_poly1305_sha256,
+                };
+
+                cipher_preferences = (struct s2n_cipher_preferences){
+                    .count = s2n_array_len(test_cipher_suite_list),
+                    .suites = test_cipher_suite_list,
+                    .allow_chacha20_boosting = true,
+                };
+
+                uint8_t wire[] = {
+                    0x1A,
+                    0x1A,
+                    TLS_CHACHA20_POLY1305_SHA256,
+                    TLS_AES_128_GCM_SHA256,
+                };
+                uint8_t count = sizeof(wire) / S2N_TLS_CIPHER_SUITE_LEN;
+
+                EXPECT_SUCCESS(s2n_set_cipher_as_tls_server(connection, wire, count));
+                EXPECT_EQUAL(connection->secure->cipher_suite, &s2n_tls13_chacha20_poly1305_sha256);
+            };
+
             /* Server negotiates its most preferred chacha20 ciphersuite for tls 1.3 */
             {
                 DEFER_CLEANUP(struct s2n_connection *connection = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
