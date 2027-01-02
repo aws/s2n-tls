@@ -563,6 +563,26 @@ int main(int argc, char **argv)
             EXPECT_EQUAL(config->send_buffer_size_override, S2N_MIN_SEND_BUFFER_SIZE);
             EXPECT_TRUE(conn->multirecord_send);
         };
+
+        /* Reset when switching to a config without a custom buffer size */
+        {
+            DEFER_CLEANUP(struct s2n_config *config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(config);
+            EXPECT_SUCCESS(s2n_config_set_send_buffer_size(config, S2N_MIN_SEND_BUFFER_SIZE));
+
+            DEFER_CLEANUP(struct s2n_connection *conn = s2n_connection_new(S2N_SERVER), s2n_connection_ptr_free);
+            EXPECT_NOT_NULL(conn);
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+            EXPECT_TRUE(conn->multirecord_send);
+
+            DEFER_CLEANUP(struct s2n_config *default_config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(default_config);
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, default_config));
+            EXPECT_FALSE(conn->multirecord_send);
+
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+            EXPECT_TRUE(conn->multirecord_send);
+        };
     };
 
     /* Test s2n_config_set_verify_after_sign */

@@ -120,6 +120,18 @@ int main(int argc, char **argv)
             EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
             EXPECT_TRUE(conn->multirecord_send);
             EXPECT_FALSE(s2n_should_flush(conn, buffer_size));
+
+            /* Multirecord send disabled again by a config without an override */
+            DEFER_CLEANUP(struct s2n_config *default_config = s2n_config_new(), s2n_config_ptr_free);
+            EXPECT_NOT_NULL(default_config);
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, default_config));
+            EXPECT_FALSE(conn->multirecord_send);
+            EXPECT_TRUE(s2n_should_flush(conn, buffer_size));
+
+            /* Multirecord send re-enabled by the original config */
+            EXPECT_SUCCESS(s2n_connection_set_config(conn, config));
+            EXPECT_TRUE(conn->multirecord_send);
+            EXPECT_FALSE(s2n_should_flush(conn, buffer_size));
         };
 
         /* Flush if all data sent */

@@ -408,9 +408,7 @@ int s2n_connection_set_config(struct s2n_connection *conn, struct s2n_config *co
         POSIX_GUARD(s2n_connection_enable_quic(conn));
     }
 
-    if (config->send_buffer_size_override) {
-        conn->multirecord_send = true;
-    }
+    conn->multirecord_send = config->send_buffer_size_override != 0;
 
     /* Historically, calling s2n_config_set_verification_ca_location enabled OCSP stapling
      * regardless of the value set by an application calling s2n_config_set_status_request_type.
